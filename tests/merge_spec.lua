@@ -127,6 +127,70 @@ describe(":Manuscript merge", function()
     assert.truthy(has(issues, "citation not found in the .bib: Nobody 1999"))
   end)
 
+  it("writes a citation typed in neoffice ([@key]) as the source's: its notes, several, the author left out, in full", function()
+    local path = setup()
+    H.replace(3, "in it.", "in it [see @brown2018, p. 4; @jones2019], [-@jones2019], [@smith2020, chap. 2]. Ours: [@brown2018]{.full}")
+    local out, notes, edits = run(path)
+    assert.truthy(out:find("in it \\parencites[see][p. 4]{brown2018}{jones2019}, \\parencite*{jones2019}, \\parencite[chap. 2]{smith2020}. Ours: \\fullcite{brown2018}\n", 1, true), out)
+    assert.same({}, notes)
+    assert.truthy(has(edits, "add: \\parencites[see][p. 4]{brown2018}{jones2019}"), vim.inspect(edits)) -- (said as written)
+  end)
+
+  it("puts a typed citation in place of one the source has, and lists a key its .bib hasn't", function()
+    local path = setup()
+    H.replace(2, "(Smith et al., 2020; Jones, 2019)", "[@smith2020; @brown2018]")
+    local out, notes, edits = run(path)
+    assert.equals(SOURCE:gsub("smith2020,jones2019", "smith2020,brown2018"), out)
+    assert.same({}, notes)
+    assert.same({ "change: \\parencite{smith2020,jones2019} → \\parencite{smith2020,brown2018}" }, edits)
+    setup()
+    H.replace(2, "(Smith et al., 2020; Jones, 2019)", "[@smith2020]{.full}") -- (a citation as another kind of one: no doubt)
+    local out3, notes3 = run(path)
+    assert.truthy(out3:find("Iberia\n\\fullcite{smith2020}. %", 1, true), out3)
+    assert.same({}, notes3)
+    setup()
+    H.replace(3, "in it.", "in it [@doe2019].")
+    local _, notes2 = run(path)
+    assert.truthy(has(notes2, "not in the manuscript's .bib: @doe2019"), vim.inspect(notes2))
+  end)
+
+  it("changes a citation the document had as sent ([@key], neoffice's) to the one it has now", function()
+    local path = setup({ "# Introduction", "", "We studied *Vipera aspis* in the north of Iberia [@smith2020; @jones2019]. Warming raised its water loss by 12 percent.",
+      "", "A second paragraph, with **bold words** in it." }, nil, true) -- (sent with the citation as neoffice's: a copy as sent)
+    H.replace(2, "[@smith2020; @jones2019]", "[@smith2020; @brown2018]")
+    local out, notes, edits = run(path)
+    assert.equals(SOURCE:gsub("smith2020,jones2019", "smith2020,brown2018"), out)
+    assert.same({}, notes)
+    assert.same({ "change: \\parencite{smith2020,jones2019} → \\parencite{smith2020,brown2018}" }, edits)
+  end)
+
+  it("writes a collaborator's Zotero citation: of the .bib's, as one; else its text, looked up as typed", function()
+    local path = setup(nil, nil, true) -- (a copy as sent beside it: their citations not tracked)
+    local zip = require("neoffice.zip")
+    local docx = vim.fs.dirname(path) .. "/main.docx"
+    local function field(data, text) -- (as Zotero's Word plugin writes it)
+      local json = vim.json.encode({ citationID = "z" .. data.title, properties = { formattedCitation = text, plainCitation = text, noteIndex = 0 },
+        citationItems = { { id = 1, itemData = data } } })
+      return '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">ADDIN ZOTERO_ITEM CSL_CITATION '
+        .. json:gsub("&", "&amp;"):gsub("<", "&lt;") .. '</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>'
+        .. text:gsub("&", "&amp;") .. '</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    end
+    local doc, n = zip.read(docx, "word/document.xml"):gsub("(in it)(%.</w:t></w:r>)", function(a, b)
+      return a .. '</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>'
+        .. field({ type = "book", title = "Frogs", ["citation-key"] = "brown2018" }, "(Brown & Green, 2018)")
+        .. '<w:r><w:t xml:space="preserve"> and </w:t></w:r>'
+        .. field({ type = "book", title = "Toads", author = { { family = "Nobody" } }, issued = { ["date-parts"] = { { 1999 } } } }, "(Nobody, 1999)")
+        .. "<w:r><w:t>" .. b:sub(1, 1) .. "</w:t></w:r>"
+    end)
+    assert.equals(1, n)
+    zip.write(docx, { ["word/document.xml"] = doc })
+    H.open(docx)
+    assert.truthy(H.paras()[3]:find("[@brown2018] and ⟦(Nobody, 1999)⟧", 1, true), H.paras()[3]) -- (one of the .bib's, one not)
+    local out, notes = run(path)
+    assert.truthy(out:find("in it \\parencite{brown2018} and (Nobody, 1999).", 1, true), out)
+    assert.truthy(has(notes, "citation not found in the .bib: Nobody 1999"), vim.inspect(notes))
+  end)
+
   it("reads the .bib as it is written: entries on one line or many", function()
     local path = setup()
     H.replace(3, "in it.", "in it (Wild et al., 2025; Brown & Green, 2018).")

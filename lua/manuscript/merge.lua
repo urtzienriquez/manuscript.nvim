@@ -36,15 +36,25 @@ local function flags_key(f)
   return (f.b and "b" or "") .. (f.i and "i" or "") .. (f.sup and "^" or "") .. (f.sub and "_" or "")
 end
 
+-- A citation of the document (neoffice's: a character with { cite = { items, full } }, its items
+-- { key, prefix, suffix, suppress }) as pandoc writes it: "[see @a, p. 4; -@b]", "[@a]{.full}".
+local function cite_text(cite)
+  local parts = {}
+  for _, it in ipairs(cite.items or {}) do
+    parts[#parts + 1] = ((it.prefix or "") ~= "" and it.prefix .. " " or "") .. (it.suppress and "-" or "") .. "@" .. it.key .. (it.suffix or "")
+  end
+  return "[" .. table.concat(parts, "; ") .. "]" .. (cite.full and "{.full}" or "")
+end
+
 -- The tokens of a list of characters { ch, b, i, sup, sub, ... } (a paragraph of the document): words
 -- and punctuation, each { key, text, i1, i2 (its characters) }; images, footnotes... one token each.
 local function char_tokens(chars)
   local out, k = {}, 1
   while k <= #chars do
     local c = chars[k]
-    if c.ch == "" then -- (an image, equation, footnote, field)
+    if c.ch == "" then -- (an image, equation, footnote, field, citation)
       local what = c.footnote and "footnote:" .. c.footnote.text or c.field and "field:" .. c.field.text
-        or c.math and "math:" .. c.math.tex or c.image and "image:" .. c.image.path or "object"
+        or c.math and "math:" .. c.math.tex or c.image and "image:" .. c.image.path or c.cite and "cite:" .. cite_text(c.cite) or "object"
       out[#out + 1] = { key = "\1" .. what, text = "", i1 = k, i2 = k, object = c }
       k = k + 1
     elseif SPACE[c.ch] then
@@ -582,6 +592,7 @@ end
 
 -- ── Dialects: what a source is written in ───────────────────────────────────
 -- Each: tokens(src, s, e), regions(path, text), escape(c), wrap[flag] = { open, close }, cite(keys),
+-- cite_items(items, full) (a citation of the document: see cite_text; and a note, if any),
 -- cite_keys(source of a citation), has_cite(text), footnote(text), math(tex, display),
 -- join(text) (formatting written twice in a row: once), space (a Lua pattern class).
 
@@ -591,6 +602,27 @@ local LATEX = {
   escape = escape,
   wrap = { i = { "\\emph{", "}" }, b = { "\\textbf{", "}" }, sup = { "\\textsuperscript{", "}" }, sub = { "\\textsubscript{", "}" } },
   cite = function(keys) return "\\parencite{" .. table.concat(keys, ",") .. "}" end,
+  cite_items = function(items, full) -- (biblatex's: notes as \parencite[pre][post]{key}; and a note, if any)
+    local function notes(it)
+      local pre, post = it.prefix or "", (it.suffix or ""):gsub("^%s*,?%s*", "")
+      return pre ~= "" and "[" .. pre .. "][" .. post .. "]" or post ~= "" and "[" .. post .. "]" or ""
+    end
+    if full then -- (each reference in full)
+      return table.concat(vim.tbl_map(function(it) return "\\fullcite" .. notes(it) .. "{" .. it.key .. "}" end, items), "; ")
+    end
+    local plain = vim.iter(items):all(function(it) return notes(it) == "" and not it.suppress end)
+    if plain then
+      return "\\parencite{" .. table.concat(vim.tbl_map(function(it) return it.key end, items), ",") .. "}"
+    elseif #items == 1 then
+      return "\\parencite" .. (items[1].suppress and "*" or "") .. notes(items[1]) .. "{" .. items[1].key .. "}"
+    end
+    local out = { "\\parencites" }
+    for _, it in ipairs(items) do
+      out[#out + 1] = notes(it) .. "{" .. it.key .. "}"
+    end
+    local dropped = vim.iter(items):any(function(it) return it.suppress end)
+    return table.concat(out), dropped and "the author left out in a citation of several (\\parencites can't): check it" or nil
+  end,
   cite_keys = function(text)
     local out = {}
     for key in text:gmatch("{([^{}]*)}%s*$") do
@@ -598,7 +630,7 @@ local LATEX = {
     end
     return out
   end,
-  has_cite = function(text) return text:find("\\parencite") ~= nil end,
+  has_cite = function(text) return text:find("\\%a*cite") ~= nil end,
   footnote = function(text) return "\\footnote{" .. text:gsub("[\\%%&_#$]", "\\%0") .. "}" end,
   math = function(tex, display) return (display and "$$" or "$") .. tex .. (display and "$$" or "$") end,
   join = function(text)
@@ -623,6 +655,9 @@ local MARKDOWN = {
   end,
   wrap = { i = { "*", "*" }, b = { "**", "**" }, sup = { "^", "^" }, sub = { "~", "~" } },
   cite = function(keys) return "[" .. table.concat(vim.tbl_map(function(k) return "@" .. k end, keys), "; ") .. "]" end,
+  cite_items = function(items, full) -- (pandoc's syntax: as typed; a reference in full, which pandoc can't print, said)
+    return cite_text({ items = items, full = full }), full and "a reference in full: pandoc prints [@key]{.full} as a citation, check it" or nil
+  end,
   cite_keys = function(text)
     local out = {}
     for key in text:gmatch("@([%w_][%w_:.#$%%&+?<>~/-]*)") do
@@ -650,12 +685,17 @@ end
 -- around them already, `base`), escapes; citations written as text become citations (\parencite{...})
 -- when the .bib knows them.
 local function write(chars, base, bib, prefer, issues, where, D)
-  local plain = table.concat(vim.tbl_map(function(c) return c.ch ~= "" and c.ch or "\1" end, chars))
+  -- (a field, as a Zotero citation of an item the .bib files neoffice reads haven't: the text it
+  -- shows, as if typed, so that a citation in it is looked up as a typed one)
+  local function shown(c)
+    return c.ch ~= "" and c.ch or c.field and c.field.text ~= "" and c.field.text or "\1"
+  end
+  local plain = table.concat(vim.tbl_map(shown, chars))
   local cites, at = {}, {} -- (by byte position in plain -> character index)
   local pos = 1
   for k, c in ipairs(chars) do
     at[pos] = k
-    pos = pos + math.max(#c.ch, 1)
+    pos = pos + #shown(c)
   end
   at[pos] = #chars + 1
   for _, cite in ipairs(written_citations(plain)) do
@@ -718,6 +758,21 @@ local function write(chars, base, bib, prefer, issues, where, D)
         out[#out + 1] = D.footnote(c.footnote.text)
       elseif c.math then
         out[#out + 1] = D.math(c.math.tex, c.math.display)
+      elseif c.cite then -- (a citation of the .bib files, typed in neoffice or a Zotero one: in the source's syntax)
+        local text, note = D.cite_items(c.cite.items, c.cite.full)
+        out[#out + 1] = text
+        local missing = vim.tbl_filter(function(it) return not (bib or {})[it.key] end, c.cite.items)
+        if #missing > 0 then
+          issues[#issues + 1] = vim.tbl_extend("force", where, { text = "not in the manuscript's .bib: "
+            .. table.concat(vim.tbl_map(function(it) return "@" .. it.key end, missing), ", ") .. " (add it to the .bib)" })
+        end
+        if note then
+          issues[#issues + 1] = vim.tbl_extend("force", where, { text = note .. ": " .. cite_text(c.cite) })
+        end
+      elseif c.field and c.field.text ~= "" then -- (as the text it shows)
+        for _, ch in ipairs(vim.fn.split(c.field.text, "\\zs")) do
+          out[#out + 1] = D.escape(ch)
+        end
       elseif c.ch ~= "" then
         out[#out + 1] = D.escape(c.ch)
       end
@@ -1263,6 +1318,7 @@ local function glance(path)
     clean = clean and not xml:find(mark, 1, true)
   end
   local tokens = {}
+  xml = xml:gsub("<w:instrText[^>]*>.-</w:instrText>", " ") -- (a field's code, a Zotero citation's data: not its text)
   for w in xml:gsub("<[^>]+>", " "):gmatch("[%a\128-\255]+") do
     tokens[#tokens + 1] = { text = w }
   end

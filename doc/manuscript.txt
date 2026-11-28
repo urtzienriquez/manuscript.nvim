@@ -273,6 +273,15 @@ around the edits stay as they are.
   your citation picker (citeref.nvim, for example), then take it with |do|.
   A reference missing from your library: add it (zotero.nvim, with Better
   BibTeX keeping the .bib up to date) and merge again.
+- A citation typed in the document as neoffice writes them, `[@key]`,
+  `[see @key, p. 4; -@other]`, `[@key]{.full}` (|neoffice-citations|), or
+  a collaborator's Zotero citation of an entry of your .bib, is written as
+  one: `\parencite{key}`, `\parencite[see][p. 4]{key}`, `\parencites`,
+  `\parencite*{key}` (the author left out), `\fullcite{key}`; in an .Rmd as
+  typed (a reference in full is listed: pandoc prints it as a citation). A
+  key your manuscript's .bib hasn't is listed. A Zotero citation of an item
+  your .bib files haven't is written as the text it shows, looked up as a
+  typed one.
 - A computed value (`\Sexpr{}`), a reference, a unit or a formula edited in
   the document is kept as it is, and listed. Deleted with the text around it,
   it goes with it.
