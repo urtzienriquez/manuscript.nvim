@@ -159,12 +159,6 @@ function M.run(on_done)
       M.convert(project, part.name, texs[part.name], vim.fs.joinpath(folder, file), cache)
       made[#made + 1], files[part.name] = file, file
     end
-    -- (the manuscript's own citation style, beside the Word files: neoffice.nvim formats citations
-    -- typed in them in it; the bundled one, neoffice has)
-    local style = csl(project)
-    if style ~= plugin.path("assets", "global-ecology-and-biogeography.csl") then
-      assert(vim.uv.fs_copyfile(style, vim.fs.joinpath(folder, vim.fs.basename(style))))
-    end
     require("manuscript.snapshot").record(project, folder, texs, files)
     vim.schedule(function() project_.remember(project.root) end)
     job.say(("exported to %s: %s"):format(vim.fn.fnamemodify(folder, ":~:."), table.concat(made, ", ")))
