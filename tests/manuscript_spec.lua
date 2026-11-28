@@ -324,6 +324,27 @@ describe("an export", function()
     assert.same({}, vim.tbl_filter(function(n) return n:match("^_manuscript") end, vim.fn.readdir(dir)))
   end)
 
+  it("puts the manuscript's own citation style beside its Word files (for neoffice.nvim); the bundled one, not", function()
+    if not job.has("pandoc") then
+      return pending("needs pandoc")
+    end
+    local path = tex_project()
+    local dir = vim.fs.dirname(path)
+    vim.cmd.edit(path)
+    assert.is_true(run(export), why())
+    local first = require("manuscript.snapshot").list(project_.find(path))[1]
+    assert.same({}, vim.tbl_filter(function(n) return n:match("%.csl$") end, vim.fn.readdir(first.dir))) -- (the bundled one: neoffice has it)
+    assert(vim.uv.fs_copyfile(require("manuscript").path("assets", "apa.csl"), dir .. "/my-journal.csl"))
+    vim.system({ "git", "-C", dir, "add", "." }):wait()
+    vim.system({ "git", "-C", dir, "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "style" }):wait()
+    assert.is_true(run(export), why())
+    local list = require("manuscript.snapshot").list(project_.find(path))
+    local second = list[#list].dir ~= first.dir and list[#list] or list[1]
+    assert.truthy(vim.uv.fs_stat(second.dir .. "/my-journal.csl"), vim.inspect(vim.fn.readdir(second.dir)))
+    local docx = vim.fn.glob(second.dir .. "/*.docx", true, true)[1]
+    assert.truthy((require("neoffice.zip").read(docx, "docProps/custom.xml") or ""):find(">my-journal.csl<", 1, true)) -- (the name pandoc keeps in it)
+  end)
+
   it("keeps the sources too when they weren't committed", function()
     if not job.has("pandoc") then
       return pending("needs pandoc")

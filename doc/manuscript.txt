@@ -194,7 +194,10 @@ pandoc (siunitx, authblk, knitr's environments, appendices, ...), pandoc with
 citeproc, a citation style, a reference .docx for the styles, and filters for
 cross-references, appendices, titles, figures (PDF figures become PNG
 images) and tables; the author block aligned. The files made on the way stay
-in Nvim's cache. The Word files don't carry paths of your folders.
+in Nvim's cache. The Word files don't carry paths of your folders. The
+manuscript's own citation style (a .csl in its folder, or its `csl` option)
+is put beside them: neoffice.nvim formats citations typed in them in it
+(|neoffice-citations|; the bundled style, neoffice has).
 
 Each export is a snapshot of what you sent: its folder also keeps, in
 `.manuscript/`, the LaTeX its Word files were made from and the git commit
