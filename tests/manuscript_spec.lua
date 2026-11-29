@@ -1575,6 +1575,9 @@ describe("a new figure", function()
     messages = {}
     assert.is_false(run(function(done) require("manuscript.build").run({}, done) end))
     assert.truthy(why():find("its panel, figures/1_base/map.pdf, isn't drawn yet: :Manuscript build in figures/1_base/map.R draws it", 1, true), why())
+    -- built by itself, in the engine the manuscript's build makes it in (pdfLaTeX, a standalone's), not the manuscript's
+    assert.equal("lualatex", require("manuscript").config.latex)
+    assert.equal("pdflatex", knit.engine(project_.find(made.final)))
     vim.cmd.edit(made.final) -- (the figure by itself, too)
     messages = {}
     assert.is_false(run(function(done) require("manuscript.build").run({}, done) end))

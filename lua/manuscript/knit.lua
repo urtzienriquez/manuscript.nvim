@@ -123,8 +123,15 @@ function M.clean(dir)
   end
 end
 
--- The LaTeX engine of a manuscript: an .Rmd's (latex_engine: in its YAML header), else the option.
+-- The LaTeX engine of a manuscript: an .Rmd's (latex_engine: in its YAML header); a standalone
+-- figure's, built by itself, as the manuscript's build makes it (figures.engine); else the option.
 function M.engine(project)
+  if project.kind == "tex" then
+    local text = project_.read(project.root) or ""
+    if text:find("\\documentclass%s*%b[]%s*{standalone}") or text:find("\\documentclass%s*{standalone}") then
+      return require("manuscript.figures").engine({ tex = project.root }, project)
+    end
+  end
   if project.kind == "rmd" then
     local header = (project_.read(project.root) or ""):match("^%-%-%-%s*\n(.-)\n%-%-%-") or ""
     local named = header:match("latex_engine:%s*['\"]?(%a+)")
