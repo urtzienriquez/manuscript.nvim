@@ -196,6 +196,16 @@ cross-references, appendices, titles, figures (PDF figures become PNG
 images) and tables; the author block aligned. The files made on the way stay
 in Nvim's cache. The Word files don't carry paths of your folders.
 
+The citations are formatted in the manuscript's style: the `csl` option,
+else an .Rmd's `csl:` (its YAML header), else a .csl in its folder, else the
+bundled one (Global Ecology and Biogeography). An .Rmd rendered by rmarkdown
+(an `output:` in its YAML header) keeps its citations for the export, as
+knitrmini does: rmarkdown doesn't format them first (in its own style). A
+reference in full, `\fullcite{key}` (or `[@key]{.full}` in an .Rmd, as
+neoffice.nvim writes it), is the bibliography's entry where you write it, in
+that style (without its final period, as biblatex prints it), its notes
+around it; it isn't added to the bibliography.
+
 Each export is a snapshot of what you sent: its folder also keeps, in
 `.manuscript/`, the LaTeX its Word files were made from and the git commit
 (and a copy of the sources if they had changes not committed). |:Manuscript|
@@ -278,7 +288,8 @@ around the edits stay as they are.
   a collaborator's Zotero citation of an entry of your .bib, is written as
   one: `\parencite{key}`, `\parencite[see][p. 4]{key}`, `\parencites`,
   `\parencite*{key}` (the author left out), `\fullcite{key}`; in an .Rmd as
-  typed (a reference in full is listed: pandoc prints it as a citation). A
+  typed (a reference in full is listed: exports print it in full, the PDF
+  as a citation). A
   key your manuscript's .bib hasn't is listed. A Zotero citation of an item
   your .bib files haven't is written as the text it shows, looked up as a
   typed one.
@@ -529,8 +540,8 @@ No setup() is needed. These are the defaults: >lua
 
   require("manuscript").setup({
     export_dir = "export",   -- where exports go, in the manuscript's folder
-    csl = nil,               -- the citation style: a .csl in the manuscript's
-                             -- folder, or the bundled one
+    csl = nil,               -- the citation style: an .Rmd's csl:, a .csl in
+                             -- the manuscript's folder, or the bundled one
     reference_docx = nil,    -- the Word file whose styles exports use
     move_figures = false,    -- figures at the end of each Word file
     move_tables = false,     -- tables at the end

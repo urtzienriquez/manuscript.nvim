@@ -655,8 +655,8 @@ local MARKDOWN = {
   end,
   wrap = { i = { "*", "*" }, b = { "**", "**" }, sup = { "^", "^" }, sub = { "~", "~" } },
   cite = function(keys) return "[" .. table.concat(vim.tbl_map(function(k) return "@" .. k end, keys), "; ") .. "]" end,
-  cite_items = function(items, full) -- (pandoc's syntax: as typed; a reference in full, which pandoc can't print, said)
-    return cite_text({ items = items, full = full }), full and "a reference in full: pandoc prints [@key]{.full} as a citation, check it" or nil
+  cite_items = function(items, full) -- (pandoc's syntax: as typed; a reference in full, which only exports print in full, said)
+    return cite_text({ items = items, full = full }), full and "a reference in full: exports print [@key]{.full} in full, the PDF as a citation" or nil
   end,
   cite_keys = function(text)
     local out = {}

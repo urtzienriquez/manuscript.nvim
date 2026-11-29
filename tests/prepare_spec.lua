@@ -7,6 +7,12 @@ local function run(tex, name)
 end
 
 describe("manuscript.prepare", function()
+  it("writes \\fullcite as a \\cite pandoc reads (a link filters/fullcite.lua knows), its notes kept", function()
+    local tex = "Ours: \\fullcite{a}. Notes \\fullcite[see][p.~4]{b} and \\fullcite [p. 2] {c,d}. Not \\fullcites, nor \\fullcite alone."
+    assert.equals("Ours: \\href{manuscript-fullcite:}{\\cite{a}}. Notes \\href{manuscript-fullcite:}{\\cite[see][p.~4]{b}} and "
+      .. "\\href{manuscript-fullcite:}{\\cite[p. 2]{c,d}}. Not \\fullcites, nor \\fullcite alone.", prepare.fullcites(tex))
+  end)
+
   describe("siunitx", function()
     it("converts \\SI, \\qty and \\si in text mode", function()
       local tex = "\\begin{document}\nIt was \\SI{20}{\\celsius}, \\qty{-3.5}{\\milli\\gram\\per\\hour}, \\si{\\kilo\\metre\\squared} and \\si{\\metre\\per\\second\\squared}.\n\\end{document}\n"

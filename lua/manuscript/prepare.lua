@@ -720,6 +720,37 @@ local function process_authblk(content)
   return replace(content, "\\maketitle", "\\maketitle\n\n" .. block .. "\n\n\\vspace{1em}")
 end
 
+-- biblatex's \fullcite[pre][post]{keys}, which pandoc drops: a link to manuscript-fullcite: around
+-- the same \cite, which pandoc reads; filters/fullcite.lua then writes the bibliography's entries.
+local function fullcites(content)
+  local out, pos = {}, 1
+  while true do
+    local a, b = content:find("\\fullcite%f[^%a]", pos)
+    if not a then
+      break
+    end
+    local p, notes = b + 1, {}
+    for _ = 1, 2 do
+      local o1, o2 = content:find("^%s*%b[]", p)
+      if not o1 then
+        break
+      end
+      notes[#notes + 1], p = content:sub(o1, o2):match("%b[]"), o2 + 1
+    end
+    local k1, k2 = content:find("^%s*%b{}", p)
+    if k1 then
+      out[#out + 1] = content:sub(pos, a - 1) .. "\\href{manuscript-fullcite:}{\\cite" .. table.concat(notes) .. content:sub(k1, k2):match("%b{}") .. "}"
+      pos = k2 + 1
+    else -- (no keys: as it was)
+      out[#out + 1] = content:sub(pos, b)
+      pos = b + 1
+    end
+  end
+  out[#out + 1] = content:sub(pos)
+  return table.concat(out)
+end
+M.fullcites = fullcites
+
 local function preprocess(content, render)
   -- title and authors, for the \appendixtitleblock expansion
   local paper_title = content:match("\\title{([^}]*)}") or ""
@@ -735,6 +766,7 @@ local function preprocess(content, render)
 
   -- \nptextcite -> \textcite
   content = content:gsub("\\nptextcite{([^}]*)}", function(k) return "\\textcite{" .. k .. "}" end)
+  content = fullcites(content)
 
   -- \printbibliography -> \section{References} for the refsection filter
   content = content:gsub("\\printbibliography%[heading=bibnumbered,%s*title={References}%]",

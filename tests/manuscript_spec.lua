@@ -338,6 +338,97 @@ describe("an export", function()
   end)
 end)
 
+describe("the citations of an export", function()
+  local function text_of(docx) -- (the Word file's text: its runs joined, paragraph by paragraph)
+    local xml = require("neoffice.zip").read(docx, "word/document.xml") or ""
+    local out = {}
+    for p in xml:gmatch("<w:p[ >].-</w:p>") do
+      out[#out + 1] = table.concat(vim.iter(p:gmatch("<w:t[^>]*>([^<]*)</w:t>")):totable()):gsub("&amp;", "&")
+    end
+    return table.concat(out, "\n")
+  end
+  local function exported(dir)
+    local list = require("manuscript.snapshot").list(project_.find(dir))
+    table.sort(list, function(a, b) return #a.name > #b.name or #a.name == #b.name and a.name > b.name end) -- (the last: 2026-11-29-2)
+    local s = list[1]
+    local file = vim.iter(vim.fn.readdir(s.dir)):find(function(n) return n:match("%.docx$") end)
+    return text_of(s.dir .. "/" .. file)
+  end
+  local function has_r(what)
+    return job.has("Rscript") and vim.trim(vim.system({ "Rscript", "-e", ("cat(requireNamespace('%s', quietly = TRUE))"):format(what) }, { text = true }):wait().stdout or "") == "TRUE"
+  end
+
+  it("in R Markdown: a reference in full, [@key]{.full}, is biblatex's \\fullcite for pandoc to keep; nothing else", function()
+    local cases = {
+      ["Ours: [@smith2020]{.full}."] = "Ours: `\\fullcite{smith2020}`{=latex}.",
+      ["[see @lee2018, p. 4]{.full}"] = "`\\fullcite[see][p. 4]{lee2018}`{=latex}",
+      ["[@a; -@b]{ .full }"] = "`\\fullcite{a}; \\fullcite{b}`{=latex}",
+      ["[@k:x-1, chap. 2]{.full}"] = "`\\fullcite[chap. 2]{k:x-1}`{=latex}",
+      ["[see @a]{.full}"] = "`\\fullcite[see][]{a}`{=latex}",
+      ["[@a.]{.full}"] = "`\\fullcite[.]{a}`{=latex}",
+    }
+    for from, to in pairs(cases) do
+      assert.equals(to, knit.full_refs(from))
+    end
+    for _, same in ipairs({ "[@a].", "[text]{.full}", "[@a]{.smallcaps}", "`r 1` [@a]" }) do
+      assert.equals(same, knit.full_refs(same))
+    end
+  end)
+
+  it("in LaTeX: \\fullcite, the bibliography's entry where it is (not in the bibliography), in the manuscript's style", function()
+    if not job.has("pandoc") then
+      return pending("needs pandoc")
+    end
+    local path = tex_project()
+    local dir = vim.fs.dirname(path)
+    write(path, (read(path):gsub("The second paragraph.", "Ours: \\fullcite[see][p.~4]{jones2019}. And \\fullcite{smith2020}.")
+      :gsub("\\cite{smith2020,jones2019}", "\\cite{smith2020}")))
+    vim.cmd.edit(path)
+    assert.is_true(run(export), why())
+    local text = exported(dir)
+    assert.truthy(text:find("Ours: see Jones, D. (2019) Skin. E, p.\u{A0}4. And Smith, A., Lee, B. & Kim, C. (2020) Water loss in reptiles. J.", 1, true), text)
+    assert.equals(1, select(2, text:gsub("Skin", ""))) -- (only in full: not in the bibliography)
+    assert.equals(2, select(2, text:gsub("Water loss in reptiles", ""))) -- (cited too: in the bibliography)
+    -- in a numbered style: without the entry's number
+    vim.uv.fs_copyfile(require("neoffice.cite").BUNDLED .. "/nature.csl", dir .. "/nature.csl")
+    assert.is_true(run(export), why())
+    text = exported(dir)
+    assert.truthy(text:find("Ours: see Jones, D. Skin. E (2019), p.\u{A0}4. And Smith, A.", 1, true), text)
+  end)
+
+  for _, how in ipairs({ "rmarkdown", "knitrmini" }) do
+    it(("in R Markdown (%s): in the manuscript's style, the YAML's csl:, references in full, a child's too"):format(how), function()
+      if not job.has("pandoc") or not has_r(how == "rmarkdown" and "rmarkdown" or "knitrmini") then
+        return pending("needs pandoc and R with " .. how)
+      end
+      local dir = vim.fn.tempname()
+      write(dir .. "/0-index.Rmd", table.concat({
+        "---", 'title: "A paper"', "bibliography: refs.bib", "csl: styles/apa.csl", how == "rmarkdown" and "output: pdf_document" or "documentclass: article", "---", "",
+        "Intro [@smith2020]. Before: [@smith2020]{.full}.", "", "```{r child='1-main.Rmd'}", "```", "",
+      }, "\n"))
+      write(dir .. "/1-main.Rmd", "# Main\n\nAs said [see @jones2019, p. 3]. Ours: [@jones2019]{.full}.\n")
+      write(dir .. "/refs.bib", BIB)
+      vim.fn.mkdir(dir .. "/styles", "p")
+      vim.uv.fs_copyfile(require("manuscript").path("assets", "apa.csl"), dir .. "/styles/apa.csl")
+      vim.system({ "git", "init", "-q", dir }):wait()
+      vim.system({ "git", "-C", dir, "add", "." }):wait()
+      vim.system({ "git", "-C", dir, "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "first" }):wait()
+      vim.cmd.edit(dir .. "/0-index.Rmd")
+      assert.is_true(run(export), why())
+      local text = exported(dir)
+      assert.truthy(text:find("Intro (Smith et al., 2020). Before: Smith, A., Lee, B., & Kim, C. (2020). Water loss in reptiles. J.", 1, true), text) -- (APA's, not Chicago's: rmarkdown's citeproc not run)
+      assert.truthy(text:find("As said (see Jones, 2019, p. 3).", 1, true), text)
+      assert.truthy(text:find("Ours: Jones, D. (2019). Skin. E.", 1, true), text)
+      assert.same({}, vim.tbl_filter(function(n) return n:match("^_manuscript") end, vim.fn.readdir(dir)))
+      -- a csl: that isn't there: said
+      write(dir .. "/0-index.Rmd", (read(dir .. "/0-index.Rmd"):gsub("styles/apa.csl", "styles/gone.csl")))
+      messages = {}
+      assert.is_false(run(export))
+      assert.truthy(why():find("0-index.Rmd names the citation style styles/gone.csl (csl:), which isn't there", 1, true), why())
+    end)
+  end
+end)
+
 describe("the tracked-changes PDF", function()
   local function ready()
     return job.has("latexdiff") and job.has("latexmk") and job.has("pdflatex")

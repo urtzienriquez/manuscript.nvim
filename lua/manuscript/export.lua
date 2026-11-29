@@ -39,10 +39,22 @@ function M.new_folder(project)
   return dir
 end
 
--- The citation style: the option, else a .csl in the manuscript's folder, else the bundled one.
+-- The citation style: the option, else an .Rmd's (csl: in its YAML header, as rmarkdown takes it),
+-- else a .csl in the manuscript's folder, else the bundled one.
 local function csl(project)
   if project.options.csl then
     return vim.fs.normalize(vim.fs.joinpath(project.dir, project.options.csl))
+  end
+  if project.kind == "rmd" then
+    local header = (project_.read(project.root) or ""):match("^%-%-%-%s*\n(.-)\n%-%-%-") or ""
+    local named = ("\n" .. header .. "\n"):match("\ncsl:%s*['\"]?([^'\"\n]-)['\"]?%s*\n")
+    if named and named ~= "" then
+      local path = vim.fs.normalize(vim.fs.joinpath(project.dir, named))
+      if not vim.uv.fs_stat(path) then
+        job.fail(("%s names the citation style %s (csl:), which isn't there"):format(vim.fs.basename(project.root), named))
+      end
+      return path
+    end
   end
   local own = vim.tbl_filter(function(name) return name:match("%.csl$") end, vim.fn.readdir(project.dir))
   return own[1] and vim.fs.joinpath(project.dir, own[1]) or plugin.path("assets", "global-ecology-and-biogeography.csl")
@@ -118,6 +130,7 @@ function M.convert(project, name, tex, docx, cache)
   local function filter(file)
     vim.list_extend(cmd, { "--lua-filter", plugin.path("filters", file) })
   end
+  filter("fullcite.lua") -- (before the citations are formatted: see prepare.lua)
   filter("refsection-bibliographies.lua")
   vim.list_extend(cmd, { "--csl", here(csl(project)) })
   for _, file in ipairs({ "crossref.lua", "fix-inner-parens.lua", "fix-titleblock.lua", "code-block-lang.lua" }) do

@@ -31,6 +31,50 @@ function M.root_for(text, part_file, dir)
   end))
 end
 
+-- An .Rmd's references in full, [@key]{.full} (as neoffice.nvim writes them; pandoc would print a
+-- citation, the class ignored): biblatex's \fullcite[pre][post]{key}, as raw LaTeX, which pandoc
+-- keeps (export.lua's filters write the entry). Anything else: as it was.
+function M.full_refs(text)
+  return (text:gsub("%[([^%[%]]-@[^%[%]]-)%]{%s*%.full%s*}", function(inner)
+    local out = {}
+    for item in (inner .. ";"):gmatch("([^;]*);") do
+      local pre, key, post = item:match("^%s*(.-)%s*%-?@([%w_][%w_:%.#%$%%&%-%+%?<>~/]*)(.*)$")
+      if not key then
+        return nil
+      end
+      local trail = key:match("[%.:]+$") -- (a key's end: not its punctuation, as pandoc reads it)
+      if trail then
+        key, post = key:sub(1, -#trail - 1), trail .. post
+      end
+      post = vim.trim(post):gsub("^,%s*", "")
+      local notes = post ~= "" and (pre ~= "" and "[" .. pre .. "][" .. post .. "]" or "[" .. post .. "]")
+        or pre ~= "" and "[" .. pre .. "][]" or ""
+      out[#out + 1] = "\\fullcite" .. notes .. "{" .. key .. "}"
+    end
+    return "`" .. table.concat(out, "; ") .. "`{=latex}"
+  end))
+end
+
+-- An .Rmd root's copy (its text) for a Word file: its references in full and its children's
+-- (copies of them beside the root, _manuscript-full-<child>, named in their child chunks instead).
+local function rmd_for_word(project, text)
+  text = M.full_refs(text)
+  return (text:gsub("[^\n]+", function(line)
+    local child = project_.child_of(line)
+    local path = child and vim.fs.normalize(vim.fs.joinpath(project.dir, child))
+    local body = path and project_.read(path)
+    if not body or M.full_refs(body) == body then
+      return line
+    end
+    local copy = PREFIX .. "full-" .. child:gsub("^%./", ""):gsub("[/\\]", "-")
+    local f = assert(io.open(vim.fs.joinpath(project.dir, copy), "w"))
+    f:write(M.full_refs(body))
+    f:close()
+    local at = line:find(child, 1, true)
+    return line:sub(1, at - 1) .. copy .. line:sub(at + #child)
+  end))
+end
+
 local installed -- (what R has: { knitrmini, rmd (knitrmini knits .Rmd), serve (its worker) }; asked once)
 local function r_has()
   if not installed then
@@ -97,11 +141,14 @@ end
 -- output, and bookdown's (which runs it anyway, after resolving \@ref(), and then deletes the .tex
 -- unless keep_tex) is skipped in this R session, the .tex kept. Knitr's figures stay until the
 -- copies are cleaned. text: the root's text instead of the root's; on_line: each line it prints.
-function M.render(project, name, part_file, out, text, on_line)
+-- word: for a Word file (see latex): the citations left as LaTeX's (biblatex's, rmarkdown's
+-- citeproc not run), so the export formats them in the manuscript's style, its references in full too.
+function M.render(project, name, part_file, out, text, on_line, word)
   job.need("Rscript", "to render .Rmd files")
   local copy = PREFIX .. name .. ".Rmd"
   local f = assert(io.open(vim.fs.joinpath(project.dir, copy), "w"))
-  f:write(M.root_for(text or project_.read(project.root), part_file, project.dir))
+  local root = M.root_for(text or project_.read(project.root), part_file, project.dir)
+  f:write(word and rmd_for_word(project, root) or root)
   f:close()
   local expr = table.concat({
     'assignInNamespace("latexmk", function(...) invisible(NULL), "tinytex")', -- (bookdown's LaTeX: not here)
@@ -110,6 +157,7 @@ function M.render(project, name, part_file, out, text, on_line)
     'if (!grepl("pdf|latex|beamer", fmt)) fmt <- "rmarkdown::pdf_document"',
     'a <- tryCatch(names(formals(if (grepl("::", fmt)) eval(parse(text = fmt)) else get(fmt, envir = asNamespace("rmarkdown")))), error = function(e) character())',
     'oo <- if (any(c("keep_tex", "...") %in% a)) list(keep_tex = TRUE)',
+    word and 'if (any(c("citation_package", "...") %in% a)) oo$citation_package <- "biblatex"' or "NULL",
     ("tex <- %q"):format(vim.fs.basename(out)),
     -- (bookdown then names a PDF it didn't make, and render stops on it: the .tex is made, all right)
     'tryCatch(invisible(rmarkdown::render(f, output_format = fmt, output_file = tex, output_options = oo, clean = FALSE, quiet = FALSE)), '
@@ -167,11 +215,12 @@ local EXT = { rnw = ".Rnw", rmd = ".Rmd", jnw = ".jnw" }
 -- knitr (in R), or Knit.jl (in the Julia worker); compile: also builds the PDF (in the root's
 -- folder, under the copy's name: its label snapshot). text: the root's text instead of the root's;
 -- on_line: each line it prints (then not quiet: its chunks, LaTeX, for the progress).
-local function knit(project, name, part_file, out, compile, text, on_line)
+local function knit(project, name, part_file, out, compile, text, on_line, word)
   text = text or project_.read(project.root)
   local copy = PREFIX .. name .. EXT[project.kind]
   local f = assert(io.open(vim.fs.joinpath(project.dir, copy), "w"))
-  f:write(M.root_for(text, part_file, project.dir))
+  local root = M.root_for(text, part_file, project.dir)
+  f:write(word and project.kind == "rmd" and rmd_for_word(project, root) or root)
   f:close()
   -- (the labels of the whole, for references to other parts: an export's, or a build's)
   local snapshot = vim.fs.joinpath(project.dir, PREFIX .. "all-labels.aux")
@@ -261,7 +310,8 @@ end
 
 -- The LaTeX (no PDF) of the whole (part_file nil) or of a part, into `out`, flattened. name: its
 -- copies' (see knit, render, tex_part); text: the root's text instead of the root's (an old
--- version's, whose part_file is then its copy).
+-- version's, whose part_file is then its copy). As for a Word file (an export's, and the diffs',
+-- the same way on both sides): an .Rmd's citations left as LaTeX's, its references in full too.
 local function latex(project, name, part_file, out, text)
   local whole_aux = require("manuscript.labels").snapshot(project) -- (the whole's labels)
   if project.kind == "tex" then
@@ -272,13 +322,13 @@ local function latex(project, name, part_file, out, text)
       assert(vim.uv.fs_copyfile(vim.fs.joinpath(project.dir, M.tex_part(project, part, name, text)), out))
     end
   elseif knitter(project) == "rmarkdown" then
-    M.render(project, name, part_file, out, text)
+    M.render(project, name, part_file, out, text, nil, true)
     keep_figures(project, name, out)
     if part_file then
       require("manuscript.labels").resolve_file(out, whole_aux)
     end
   else
-    knit(project, name, part_file, out, false, text)
+    knit(project, name, part_file, out, false, text, nil, true)
     keep_figures(project, name, out) -- (knitr's figures of an .Rmd copy)
     if part_file and knitter(project) == "knitr" then -- (knitrmini and Knit.jl resolve them themselves)
       require("manuscript.labels").resolve_file(out, whole_aux)
@@ -335,7 +385,7 @@ function M.parts(project, dir, built) -- (built: the whole was just built, by th
     if how == "knitrmini" or how == "knit.jl" or how == "knitr" then
       job.range(60, 80)
       job.say("knitting", 0)
-      knit(project, "all", nil, vim.fs.joinpath(project.dir, PREFIX .. "all.tex"), false)
+      knit(project, "all", nil, vim.fs.joinpath(project.dir, PREFIX .. "all.tex"), false, nil, nil, true)
       if fresh then
         assert(vim.uv.fs_copyfile(snapshot, vim.fs.joinpath(project.dir, PREFIX .. "all-labels.aux")))
       end

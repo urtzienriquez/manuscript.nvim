@@ -302,6 +302,16 @@ describe(":Manuscript merge", function()
       assert.truthy(has(issues, "paragraph deleted in the document"))
     end)
 
+    it("keeps a reference in full (\\fullcite, its entry as exported) when words around it are edited", function()
+      local source = SOURCE:gsub("A second paragraph, with \\textbf{bold words} in it.", "Ours: \\fullcite{smith2020}. More words here.")
+      local path = setup({ "# Introduction", "", "We studied *Vipera aspis* in the north of Iberia (Smith et al., 2020; Jones, 2019). Warming raised its water loss by 12 percent.",
+        "", "Ours: Smith, A., Lee, B. & Kim, C. (2020) Water loss in reptiles. *Journal of Herpetology*, **54**, 1–10. More words here." }, source, true)
+      local r = H.row(3)
+      api.nvim_buf_set_lines(0, r - 1, r, false, { "Ours: Smith, A., Lee, B. & Kim, C. (2020) Water loss in reptiles. *Journal of Herpetology*, **54**, 1–10. Fewer words here." })
+      local out = run(path)
+      assert.truthy(out:find("Ours: \\fullcite{smith2020}. Fewer words here.", 1, true), out)
+    end)
+
     it("adds a paragraph added without tracking", function()
       local path = setup(nil, nil, true)
       api.nvim_buf_set_lines(0, -1, -1, false, { "", "The end, *really*." })
