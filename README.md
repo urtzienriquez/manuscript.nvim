@@ -13,6 +13,11 @@ From the first line to the publication, the same few commands for all four kinds
 
 - `:Manuscript new` — a new manuscript from a template (one per kind, or your own): a main text and
   an appendix, a title page, a cover letter, and the switches for anonymous and review versions.
+- `:Manuscript figure map` — a new figure's two sides, in their folders (made if missing):
+  `figures/1_base/map.R` draws the panel with tikzDevice (in the paper's fonts), and
+  `figures/2_final/map.tex` is a TikZ overlay on it for labels and arrows. In the manuscript, the
+  figure is also put at the cursor (path, caption, label). `:Manuscript build` in the R script draws
+  the panel and builds the figure; the manuscript's build rebuilds it when R redraws the panel.
 - `:Manuscript build` — while you write: the PDF of the part you're in (or of the whole), in the
   background, rebuilt incrementally (a text edit: a few seconds). Errors in the quickfix list, at
   their line in your sources. `:Manuscript build watch` builds on each write. Standalone LaTeX

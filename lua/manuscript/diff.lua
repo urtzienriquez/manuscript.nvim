@@ -241,8 +241,9 @@ function M.run(args, on_done)
       job.fail("latexdiff failed:\n" .. job.tail(r))
     end
     local diff = r.stdout
-    -- ulem stops hyphenation: lua-ul instead, when installed; and some room to stretch lines
-    if job.run({ "kpsewhich", "lua-ul.sty" }).code == 0 then
+    -- ulem stops hyphenation: lua-ul instead, under LuaLaTeX (the only engine it works in: under
+    -- pdfLaTeX, an error on every page, without end), when installed; and some room to stretch lines
+    if project.options.latex == "lualatex" and job.run({ "kpsewhich", "lua-ul.sty" }).code == 0 then
       diff = diff:gsub("\\uwave{#1}", "\\underLine{#1}", 1):gsub("\\sout{#1}", "\\strikeThrough{#1}", 1)
         :gsub("(\\RequirePackage%[normalem%]{ulem}[^\n]*)", "%1\n\\RequirePackage{lua-ul}", 1)
     end

@@ -23,6 +23,16 @@
 \usepackage[dvipsnames]{xcolor}
 \usepackage{graphicx}
 \usepackage{float}
+\usepackage{pdflscape} % (landscape pages: \begin{landscape} ... \end{landscape})
+% (in R Markdown, as two commands: Markdown between them stays Markdown)
+\newcommand{\blandscape}{\begin{landscape}}
+\newcommand{\elandscape}{\end{landscape}}
+% pictures no wider than the text, nor taller than the page (Markdown's have no size)
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
 
 % maths and tables
 \usepackage{amsmath}
@@ -53,12 +63,28 @@
 \let\paperauthors\@author
 \makeatother
 
-% an appendix: its own page, references, and numbers (Figure S1.1, Table S1.1)
+% figures at the end (endfloat): the main text's, before the appendices; an appendix's, where they
+% are, without floating
+\makeatletter
+\newcommand{\stopendfloat}{%
+  \ifdefined\processdelayedfloats
+    \processdelayedfloats\clearpage
+    \let\processdelayedfloats\relax
+    \renewenvironment{figure}[1][]{\def\@captype{figure}\par\medskip\noindent\begin{minipage}{\linewidth}}%
+      {\end{minipage}\par\medskip}%
+    \renewenvironment{table}[1][]{\def\@captype{table}\par\medskip\noindent\begin{minipage}{\linewidth}}%
+      {\end{minipage}\par\medskip}%
+  \fi}
+\makeatother
+
+% an appendix: its own page, references, line numbers and numbers (Figure S1.1, Table S1.1)
 % (the appendix's number: a label after its title block refers to it, "1")
 \newcounter{appendix}
 \newcommand{\appendixsetup}[1]{
-  \newpage
+  \clearpage % (what came before, its figures too, on pages of its own)
+  \iffiguresatend\stopendfloat\fi
   \newrefsection
+  \iflinenumbers\resetlinenumber\fi
   \setcounter{appendix}{#1}\addtocounter{appendix}{-1}\refstepcounter{appendix}
   \setcounter{section}{0}
   \renewcommand{\theHsection}{app#1.\arabic{section}}

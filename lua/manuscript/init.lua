@@ -26,7 +26,9 @@ M.config = {
   -- changed; false: never; or a list of globs of more (relative to the manuscript's folder)
   latexdiff = { "--math-markup=whole" }, -- latexdiff's options
   templates = nil, -- a folder of your templates for :Manuscript new (each a folder; they win over
-  -- the plugin's by name), e.g. "~/Templates"
+  -- the plugin's by name), e.g. "~/Templates"; its figure/ folder: :Manuscript figure's files
+  figure = { base = "figures/1_base", final = "figures/2_final" }, -- :Manuscript figure: where a
+  -- figure's R script and its panel go, and its LaTeX overlay (relative to the current folder)
   identity = nil, -- more words :Manuscript submit looks for in an anonymous submission (who you are)
   variants = {}, -- your variants (see variants.lua): { name = { switch = true, ..., submit = {...} } }
   archive = nil, -- :Manuscript archive: { include = { globs }, exclude = { globs } } (relative to the repository)

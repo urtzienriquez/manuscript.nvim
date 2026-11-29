@@ -1,0 +1,17 @@
+% {{name}}: a figure, as a TikZ overlay on its panel ({{panel}}, which {{script}} draws in R).
+% The manuscript includes it with \includegraphics{.../{{name}}}; manuscript.nvim builds this file
+% into {{name}}.pdf before the manuscript, and again when the panel changes.
+\documentclass{standalone}
+\usepackage{tikz}
+\usepackage{graphicx}
+
+\begin{document}
+\begin{tikzpicture}
+  \node[anchor=south west, inner sep=0] (panel) at (0,0) {\includegraphics{{{panel_from_final}}}};
+  % coordinates on the panel: (0,0) its bottom left corner, (1,1) its top right
+  \begin{scope}[x={(panel.south east)}, y={(panel.north west)}]
+    % \draw[help lines, step=0.1] (0,0) grid (1,1); % a grid, to place things
+    % \node at (0.5, 0.95) {A label};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

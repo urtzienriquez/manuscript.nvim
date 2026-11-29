@@ -431,7 +431,24 @@ function M.run(args, on_done)
   end
   running = true
   job.task(function()
+    -- (in a figure's R script: its panel drawn, by Rscript from the project's root, then the figure)
+    local figure = file and require("manuscript.figure").of_script(file)
+    if figure then
+      job.need("Rscript", "to draw the panel of " .. figure.name)
+      job.title("build " .. figure.name)
+      job.say("its panel, in R")
+      local r = job.run({ "Rscript", figure.script }, { cwd = figure.root })
+      if r.code ~= 0 then
+        job.fail(("%s stopped:\n%s"):format(vim.fs.basename(figure.script), job.tail(r)))
+      end
+      file = figure.final
+    end
     local project = project_.find(file)
+    local undrawn = project.kind == "tex" and require("manuscript.figures").undrawn({ tex = project.root })
+    if undrawn then -- (a figure built by itself, before its panel)
+      job.fail(("its panel, %s, isn't drawn yet: :Manuscript build in %s draws it"):format(
+        vim.fn.fnamemodify(undrawn.panel, ":~:."), vim.fn.fnamemodify(undrawn.script, ":~:.")))
+    end
     local variants = require("manuscript.variants")
     local variant
     args = vim.tbl_filter(function(arg)

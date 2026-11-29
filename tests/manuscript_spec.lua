@@ -453,6 +453,7 @@ describe("the tracked-changes PDF", function()
       local tex = read(dir .. "/.build/diff/" .. name .. ".tex")
       assert.truthy(tex:find("\\DIFadd{rewritten}", 1, true) or tex:find("DIFadd{rewritten", 1, true))
       assert.falsy(tex:find("DIFdel{jones2019", 1, true)) -- (the renamed key: not a change)
+      assert.falsy(tex:find("lua-ul", 1, true)) -- (LuaLaTeX's only: under pdfLaTeX, errors without end)
       assert.same({}, vim.tbl_filter(function(n) return n:match("^_manuscript") end, vim.fn.readdir(dir)))
     end
     check({}, os.date("%Y-%m-%d") .. "-vs-now") -- (the last export)
@@ -1345,6 +1346,275 @@ describe("a new manuscript", function()
     write(dir .. "/mine.txt", "x")
     new.run({ "rnw", dir })
     assert.same({ "mine.txt" }, vim.fn.readdir(dir))
+  end)
+
+  it("figures at the end: the main text's before the appendix, an appendix's in it; line numbers again from 1 in it; Markdown's pictures fit", function()
+    if not job.has("latexmk") or not job.has("pdflatex") or not job.has("pdftotext") or not job.has("Rscript") then
+      return pending("needs latexmk, pdflatex, pdftotext and R")
+    end
+    local function before(path, pattern, lines)
+      local t = vim.split(read(path), "\n")
+      for i, l in ipairs(t) do
+        if l:match(pattern) then
+          for k = #lines, 1, -1 do table.insert(t, i, lines[k]) end
+          break
+        end
+      end
+      write(path, table.concat(t, "\n"))
+    end
+    local function pages(pdf) -- (each page's text)
+      local out, n = {}, tonumber(vim.system({ "pdfinfo", pdf }, { text = true }):wait().stdout:match("Pages:%s*(%d+)"))
+      for i = 1, n do
+        out[i] = vim.system({ "pdftotext", "-layout", "-f", i, "-l", i, pdf, "-" }, { text = true }):wait().stdout
+      end
+      return out
+    end
+    local function page_of(list, text)
+      for i, p in ipairs(list) do
+        if p:find(text, 1, true) then return i end
+      end
+    end
+    local dir = vim.fn.tempname()
+    require("manuscript.new").run({ "rmd", dir })
+    write(dir .. "/.manuscript.lua", 'return { latex = "pdflatex", variants = { journal = { figuresatend = true, linenumbers = true } } }')
+    vim.system({ "pdflatex", "-jobname=wide", "\\documentclass{standalone}\\begin{document}\\rule{30cm}{3cm}\\end{document}" }, { cwd = dir }):wait()
+    before(dir .. "/1-main.Rmd", "^\\printbibliography", { "![A wide picture](wide.pdf)", "", "```{r plotmain, fig.cap = 'A main plot'}", "plot(1:3)", "```", "" })
+    before(dir .. "/2-appendix1.Rmd", "^\\printbibliography", { "```{r plotapp, fig.cap = 'An appendix plot'}", "plot(3:1)", "```", "" })
+    vim.cmd.edit(dir .. "/0-index.Rmd")
+    messages = {}
+    assert.is_true(run(function(done) require("manuscript.build").run({ "all" }, done) end), why())
+    assert.is_nil(read(dir .. "/.build/0-index/0-index.log"):find("Overfull \\hbox %(%d%d%d")) -- (the picture: fits)
+    local plain = pages(dir .. "/0-index.pdf")
+    assert.truthy(page_of(plain, "Figure 2: A main plot") < page_of(plain, "Appendix 1 for")) -- (not drifted into it)
+    messages = {}
+    assert.is_true(run(function(done) require("manuscript.build").run({ "all", "journal" }, done) end), why())
+    local p = pages(dir .. "/0-index-journal.pdf")
+    local appendix = page_of(p, "Appendix 1 for")
+    assert.truthy(page_of(p, "Figure 1: A wide picture") < appendix, table.concat(p, "\f"))
+    assert.truthy(page_of(p, "Figure 2: A main plot") < appendix)
+    assert.truthy(page_of(p, "Figure S1.1: An appendix plot") >= appendix)
+    assert.truthy(p[appendix]:match("^%s*1%s+Appendix 1 for"), p[appendix]) -- (its line numbers from 1)
+  end)
+end)
+
+describe("a new figure", function()
+  local figure = require("manuscript.figure")
+  local function config(key, value)
+    local before = require("manuscript").config[key]
+    require("manuscript").config[key] = value
+    return function() require("manuscript").config[key] = before end
+  end
+
+  it("its R side and its LaTeX side, in their folders (made when missing), from the project's root", function()
+    local dir = vim.fn.tempname()
+    require("manuscript.new").run({ "tex", dir .. "/manuscript" })
+    local made, include = figure.make("map", dir)
+    assert.same({ script = dir .. "/figures/1_base/map.R", final = dir .. "/figures/2_final/map.tex" }, made)
+    assert.equal("\\includegraphics{../figures/2_final/map}", include) -- (from the manuscript's folder)
+    local r, tex = read(made.script), read(made.final)
+    assert.truthy(r:find('tex <- "figures/1_base/map.tex"', 1, true), r)
+    assert.truthy(r:find("it is written, figures/1_base/map.pdf", 1, true), r)
+    assert.truthy(tex:find("{\\includegraphics{../1_base/map.pdf}}", 1, true), tex)
+    assert.is_nil(r:find("{{", 1, true) or tex:find("{{%w"))
+    -- the folders there: just the files
+    assert.truthy(figure.make("other", dir))
+    assert.same({ "map.R", "other.R" }, vim.fn.sort(vim.fn.readdir(dir .. "/figures/1_base")))
+    -- no manuscript: from the current folder
+    local bare = vim.fn.tempname()
+    vim.fn.mkdir(bare, "p")
+    assert.equal("\\includegraphics{figures/2_final/map}", select(2, figure.make("map", bare)))
+    -- from the manuscript's own folder (a figure of its own in a folder of its: not a manuscript of its)
+    local inside = dir .. "/manuscript"
+    write(inside .. "/figs/old.tex", "\\documentclass{standalone}\n\\begin{document}x\\end{document}\n")
+    write(inside .. "/.manuscript.lua", 'return { figure = { base = "../figures/1_base", final = "figs" } }')
+    assert.equal("\\includegraphics{figs/fig}", select(2, figure.make("fig", inside)))
+  end)
+
+  it("never overwrites: one of its files there, nothing written; a name LaTeX can read", function()
+    local dir = vim.fn.tempname()
+    write(dir .. "/figures/2_final/map.tex", "mine")
+    local made, why_not = figure.make("map", dir)
+    assert.is_nil(made)
+    assert.equal("figures/2_final/map.tex already there: nothing written", why_not)
+    assert.is_nil(vim.uv.fs_stat(dir .. "/figures/1_base"))
+    assert.equal("mine", read(dir .. "/figures/2_final/map.tex"))
+    assert.is_nil(figure.make("my map", dir))
+    assert.is_nil(figure.make("map.v2", dir))
+  end)
+
+  it("its folders, an option; its files, yours where you have them; not one of the manuscripts' templates", function()
+    local dir = vim.fn.tempname()
+    local own = vim.fn.tempname()
+    write(own .. "/figure/final.tex", "% {{name}} on {{panel_from_final}}, {{unknown}}\n")
+    local undo_t = config("templates", own)
+    local undo_f = config("figure", { base = "R/panels", final = "figs" })
+    local made = figure.make("map", dir)
+    local names = vim.fn.sort(vim.tbl_keys(require("manuscript.new").templates()))
+    undo_t()
+    undo_f()
+    assert.same({ "jnw", "rmd", "rnw", "tex" }, names)
+    assert.equal(dir .. "/R/panels/map.R", made.script)
+    assert.equal("% map on ../R/panels/map.pdf, {{unknown}}\n", read(made.final))
+    assert.truthy(read(made.script):find("library(tikzDevice)", 1, true)) -- (the plugin's)
+    -- a manuscript's .manuscript.lua says where, too
+    dir = vim.fn.tempname()
+    require("manuscript.new").run({ "tex", dir .. "/manuscript" })
+    write(dir .. "/manuscript/.manuscript.lua", 'return { figure = { final = "manuscript/figures" } }')
+    made = figure.make("map", dir)
+    assert.equal(dir .. "/figures/1_base/map.R", made.script)
+    assert.equal(dir .. "/manuscript/figures/map.tex", made.final)
+  end)
+
+  it(":Manuscript figure: opens both, the line to include it in the register", function()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local cwd = vim.fn.getcwd()
+    vim.fn.setreg('"', "")
+    vim.cmd.cd(vim.fn.fnameescape(dir))
+    vim.cmd.enew() -- (not in a manuscript)
+    vim.cmd("Manuscript figure map")
+    vim.cmd.cd(vim.fn.fnameescape(cwd))
+    assert.equal(dir .. "/figures/1_base/map.R", vim.api.nvim_buf_get_name(0))
+    assert.equal(1, vim.fn.buflisted(dir .. "/figures/2_final/map.tex"))
+    assert.equal("\\includegraphics{figures/2_final/map}", vim.fn.getreg('"'))
+  end)
+
+  -- from `dir` (the project's root), in `file`'s buffer (or none): :Manuscript figure `name`
+  local function from(dir, file, name)
+    local cwd = vim.fn.getcwd()
+    vim.cmd.cd(vim.fn.fnameescape(dir))
+    if not file then
+      vim.cmd.enew()
+    elseif file ~= vim.api.nvim_buf_get_name(0) then
+      vim.cmd.edit(vim.fn.fnameescape(file))
+    end
+    vim.cmd("Manuscript figure " .. name)
+    vim.cmd.cd(vim.fn.fnameescape(cwd))
+  end
+
+  it("in the manuscript: put where the cursor is (made first if it isn't there), its caption to write", function()
+    local dir = vim.fn.tempname()
+    require("manuscript.new").run({ "tex", dir .. "/manuscript" })
+    local main = dir .. "/manuscript/main.tex"
+    vim.cmd.edit(main)
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    from(dir, nil, "x") -- (not in it: made, nothing put)
+    vim.cmd.edit(main)
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    from(dir, main, "map")
+    assert.truthy(vim.uv.fs_stat(dir .. "/figures/1_base/map.R") and vim.uv.fs_stat(dir .. "/figures/2_final/map.tex"))
+    assert.equal(main, vim.api.nvim_buf_get_name(0)) -- (still in it)
+    assert.same({ "\\begin{figure}[htbp]", "  \\centering", "  \\includegraphics[width=\\textwidth]{../figures/2_final/map}",
+      "  \\caption{}", "  \\label{fig:map}", "\\end{figure}" }, vim.api.nvim_buf_get_lines(0, 4, 10, false))
+    assert.same({ 8, 11 }, vim.api.nvim_win_get_cursor(0))
+    assert.equal(1, vim.fn.buflisted(dir .. "/figures/1_base/map.R"))
+    -- there already (made before, or by hand): just put, nothing written
+    local before = read(dir .. "/figures/2_final/x.tex")
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    from(dir, main, "x")
+    assert.equal("  \\includegraphics[width=\\textwidth]{../figures/2_final/x}", vim.api.nvim_buf_get_lines(0, 6, 7, false)[1])
+    assert.equal(before, read(dir .. "/figures/2_final/x.tex"))
+    -- its R script there, not its figure: said, nothing put
+    write(dir .. "/figures/1_base/half.R", "mine")
+    messages = {}
+    local lines_before = vim.api.nvim_buf_line_count(0)
+    from(dir, main, "half")
+    assert.truthy(why():find("figures/1_base/half.R already there: nothing written", 1, true), why())
+    assert.equal(lines_before, vim.api.nvim_buf_line_count(0))
+    os.remove(dir .. "/figures/1_base/half.R")
+    -- completed: the figures there are (not a .tex of theirs that isn't a document)
+    write(dir .. "/figures/2_final/legend.tex", "\\node {x};\n")
+    assert.same({ "map", "x" }, figure.names(dir))
+    -- in R Markdown: a chunk, knitr's figure (fig:map)
+    dir = vim.fn.tempname()
+    require("manuscript.new").run({ "rmd", dir .. "/manuscript" })
+    local index = dir .. "/manuscript/0-index.Rmd"
+    vim.cmd.edit(index)
+    vim.api.nvim_win_set_cursor(0, { 2, 0 }) -- (in its YAML header: said, nothing put)
+    messages = {}
+    from(dir, index, "map")
+    assert.truthy(why():find("the cursor is in the YAML header", 1, true), why())
+    assert.is_nil(vim.uv.fs_stat(dir .. "/figures"))
+    local rmd = dir .. "/manuscript/1-main.Rmd"
+    from(dir, rmd, "map")
+    local row = vim.api.nvim_win_get_cursor(0)[1]
+    assert.same({ '```{r map, fig.cap = ""}', 'knitr::include_graphics("../figures/2_final/map.pdf")', "```" },
+      vim.api.nvim_buf_get_lines(0, row - 1, row + 2, false))
+    assert.same({ row, 22 }, vim.api.nvim_win_get_cursor(0))
+    -- in a figure's own .tex (a standalone document): not a manuscript's file
+    vim.cmd("silent! %bwipeout!")
+    from(dir, dir .. "/figures/2_final/map.tex", "other")
+    assert.equal(dir .. "/figures/1_base/other.R", vim.api.nvim_buf_get_name(0))
+    vim.cmd("silent! %bwipeout!")
+  end)
+
+  it("is built from its R script (its panel drawn by Rscript, then it), with the manuscript, and again when R draws it again", function()
+    if not job.has("latexmk") or not job.has("pdflatex") then
+      return pending("needs latexmk and pdflatex")
+    end
+    local dir = vim.fn.tempname()
+    require("manuscript.new").run({ "tex", dir .. "/manuscript" })
+    write(dir .. "/manuscript/.manuscript.lua", 'return { latex = "pdflatex" }')
+    local made = figure.make("map", dir)
+    local main = dir .. "/manuscript/main.tex"
+    vim.cmd.edit(main)
+    vim.api.nvim_win_set_cursor(0, { 1, 0 }) -- (in the preamble: said, nothing put)
+    messages = {}
+    from(dir, main, "map")
+    assert.truthy(why():find("the cursor is in the preamble", 1, true), why())
+    assert.is_nil(read(main):find("figure", 1, true))
+    vim.fn.search("\\\\section{Results}")
+    from(dir, main, "map")
+    vim.cmd("silent write")
+    local panel = dir .. "/figures/1_base/map.pdf"
+    local cwd = vim.fn.getcwd()
+    vim.cmd.cd(vim.fn.fnameescape(dir))
+    assert.is_nil(figure.of_script(dir .. "/R/analysis.R"))
+    assert.equal("map", figure.of_script(made.script).name)
+    -- before its panel: said so
+    messages = {}
+    assert.is_false(run(function(done) require("manuscript.build").run({}, done) end))
+    assert.truthy(why():find("its panel, figures/1_base/map.pdf, isn't drawn yet: :Manuscript build in figures/1_base/map.R draws it", 1, true), why())
+    vim.cmd.edit(made.final) -- (the figure by itself, too)
+    messages = {}
+    assert.is_false(run(function(done) require("manuscript.build").run({}, done) end))
+    assert.truthy(why():find("its panel, figures/1_base/map.pdf, isn't drawn yet", 1, true), why())
+    local has_r = job.has("Rscript") and vim.system({ "Rscript", "-e", "library(tikzDevice)" }):wait().code == 0
+    if has_r then -- (:Manuscript build in the R script: Rscript, from the root, then the figure)
+      vim.cmd.edit(made.script)
+      messages = {}
+      assert.is_true(run(function(done) require("manuscript.build").run({}, done) end), why())
+      assert.is_nil(vim.uv.fs_stat(dir .. "/figures/1_base/map.tex")) -- (its LaTeX: gone)
+      assert.truthy(vim.uv.fs_stat(dir .. "/figures/2_final/map.pdf"))
+      -- R stops: said, with R's words
+      local broken = figure.make("broken", dir)
+      write(broken.script, 'stop("no data yet")\n')
+      vim.cmd.edit(broken.script)
+      messages = {}
+      assert.is_false(run(function(done) require("manuscript.build").run({}, done) end))
+      assert.truthy(why():find("broken.R stopped", 1, true) and why():find("no data yet", 1, true), why())
+      os.remove(broken.final)
+    else -- (a stand-in panel)
+      write(dir .. "/figures/1_base/panel.tex", "\\documentclass{standalone}\\begin{document}Panel\\end{document}\n")
+      vim.system({ "pdflatex", "-interaction=nonstopmode", "-jobname=map", "panel.tex" }, { cwd = dir .. "/figures/1_base" }):wait()
+      vim.cmd.edit(made.final) -- (built by itself)
+      assert.is_true(run(function(done) require("manuscript.build").run({}, done) end), why())
+    end
+    vim.cmd.cd(vim.fn.fnameescape(cwd))
+    assert.truthy(vim.uv.fs_stat(panel))
+    -- built by itself, then R draws its panel again: the manuscript's build builds it again
+    local fig = require("manuscript.figures").find(project_.find(main))
+    assert.same({ dir .. "/figures/2_final/map.tex" }, vim.tbl_map(function(f) return f.tex end, fig))
+    assert.is_false(require("manuscript.figures").stale(fig[1]))
+    local t = os.time()
+    vim.uv.fs_utime(made.final, t - 200, t - 200) -- (R drew its panel after it was built: the panel newer than its PDF)
+    vim.uv.fs_utime(dir .. "/figures/2_final/map.pdf", t - 100, t - 100)
+    assert.is_true(require("manuscript.figures").stale(fig[1]))
+    vim.cmd.edit(main)
+    messages = {}
+    assert.is_true(run(function(done) require("manuscript.build").run({}, done) end), why())
+    assert.is_false(require("manuscript.figures").stale(fig[1]))
+    assert.truthy(vim.uv.fs_stat(dir .. "/manuscript/main.pdf"))
   end)
 end)
 

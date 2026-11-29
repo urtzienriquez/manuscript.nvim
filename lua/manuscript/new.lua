@@ -8,7 +8,7 @@ function M.templates()
   local out = {}
   local function add(base)
     for name, kind in vim.fs.dir(base) do
-      if kind == "directory" and not name:match("^%.") then
+      if kind == "directory" and not name:match("^%.") and name ~= "figure" then -- (figure/: :Manuscript figure's)
         out[name] = vim.fs.joinpath(base, name)
       end
     end

@@ -66,14 +66,18 @@ local function mtime(path)
 end
 
 -- Whether a figure must be built: no PDF, or one older than its .tex or than a file of its own it
--- read when it was last built (the panels, in its .fls; not TeX's own files).
+-- read when it was last built (the panels, in its .fls: beside it, or in its .build/<name>/ when
+-- it was built by itself, :Manuscript build in it; not TeX's own files).
 function M.stale(fig)
   local made = mtime(fig.pdf)
   if not made or (mtime(fig.tex) or 0) > made then
     return true
   end
   local dir = vim.fs.dirname(fig.tex)
-  for line in (project_.read((fig.tex:gsub("%.tex$", ".fls"))) or ""):gmatch("[^\n]+") do
+  local name = vim.fs.basename(fig.tex):gsub("%.tex$", "")
+  local fls = (project_.read((fig.tex:gsub("%.tex$", ".fls"))) or "") .. "\n"
+    .. (project_.read(vim.fs.joinpath(dir, ".build", name, name .. ".fls")) or "")
+  for line in fls:gmatch("[^\n]+") do
     local input = line:match("^INPUT (.+)$")
     if input and not input:match("/texmf") and not input:match("/texlive/") and not input:match("%.aux$") then
       local path = input:sub(1, 1) == "/" and input or vim.fs.joinpath(dir, input)
@@ -121,9 +125,33 @@ function M.engine(fig, project)
   return "pdflatex"
 end
 
--- In a task: builds the figures that changed. Stops with their LaTeX errors (in the quickfix list).
+-- A panel a figure includes that isn't there yet, with the R script that draws it beside it (as
+-- :Manuscript figure makes them): { panel, script }, or nil.
+function M.undrawn(fig)
+  local dir = vim.fs.dirname(fig.tex)
+  local text = (project_.read(fig.tex) or ""):gsub("%%[^\n]*", "")
+  for after in text:gmatch("\\includegraphics()") do
+    local name = text:match("^%s*%b[]%s*{([^}]+)}", after) or text:match("^%s*{([^}]+)}", after)
+    if name then
+      local path = vim.fs.normalize(name:sub(1, 1) == "/" and name or vim.fs.joinpath(dir, vim.trim(name)))
+      local base = path:gsub("%.pdf$", "")
+      local script = vim.uv.fs_stat(base .. ".R") and base .. ".R" or vim.uv.fs_stat(base .. ".r") and base .. ".r"
+      if script and not vim.uv.fs_stat(path) and not vim.uv.fs_stat(base .. ".pdf") then
+        return { panel = base .. ".pdf", script = script }
+      end
+    end
+  end
+end
+
+-- In a task: builds the figures that changed. Stops with their LaTeX errors (in the quickfix list),
+-- or before, when a panel R draws isn't drawn yet.
 function M.update(project)
   for _, fig in ipairs(M.find(project)) do
+    local undrawn = M.stale(fig) and M.undrawn(fig)
+    if undrawn then
+      job.fail(("figure %s: its panel, %s, isn't drawn yet: :Manuscript build in %s draws it"):format(fig.name,
+        vim.fn.fnamemodify(undrawn.panel, ":~:."), vim.fn.fnamemodify(undrawn.script, ":~:.")))
+    end
     if M.stale(fig) then
       job.say("figure " .. fig.name)
       local engine = M.engine(fig, project)

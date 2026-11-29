@@ -12,6 +12,8 @@ one file or several, from its first line to its publication. All four work
 the same way, with the same commands:
 
   |:Manuscript| new         a new manuscript, from a template
+  |:Manuscript| figure      a new figure: its panel drawn in R, and a LaTeX
+                            overlay on it, which the build makes
   |:Manuscript| build       while you write: the PDF of the part you are in,
                             or of the whole, or of a variant of it (anon,
                             review, a journal's), in the background
@@ -173,7 +175,9 @@ removes their auxiliary files too. The option `figures`: >lua
                                            -- the manuscript's folder)
 <
 :Manuscript build in a figure's .tex builds just it: it is a manuscript of
-one file.
+one file (and the manuscript's build still sees what it read, its panels).
+In the R script of a figure |:Manuscript| figure made, it draws the panel
+first (|manuscript-figure|).
 
 ==============================================================================
 EXPORT                                                     *manuscript-export*
@@ -478,16 +482,82 @@ root. The plugin's templates, one per kind (rnw, rmd, tex, jnw), are a paper
 of a main text and an appendix (its own title block, references and
 numbering), with the switches of |manuscript-variants| in the preamble
 (the title and authors in 01_metadata.tex, the authors in `\ifanonymous`;
-line numbers, double spacing, figures at the end), a title page and a cover
-letter for |manuscript-submit| (documents of their own: no number), an empty
-references.bib and a .manuscript.lua for its variants. Your own: the folders
-of the option `templates` (they win by name). <Tab> completes them.
+line numbers, again from 1 in each appendix; double spacing; figures at the
+end: the main text's before the appendices, an appendix's where they are),
+landscape pages (`\begin{landscape}`; in an .Rmd, `\blandscape` and
+`\elandscape`, Markdown between them; and pictures no wider than the
+text), a title page and a cover letter for |manuscript-submit| (documents
+of their own: no number), an empty references.bib and a .manuscript.lua for
+its variants. Your own: the folders of the option `templates` (they win by
+name). <Tab> completes them.
+
+                                                           *manuscript-figure*
+:Manuscript figure [{name}] starts a figure, from the project's root (the
+current folder, where you keep figures/ and the manuscript's folder): its
+two sides, which are hard to remember and easy to get wrong.
+
+  figures/1_base/{name}.R     draws the panel in R, as {name}.pdf beside it:
+                              tikzDevice, then LaTeX, so that its text is in
+                              the paper's fonts. Its paths start at the root
+                              (where R.nvim starts R).
+  figures/2_final/{name}.tex  the figure: a standalone TikZ picture of the
+                              panel, with coordinates on it from (0,0) to
+                              (1,1), for labels, arrows, insets...
+
+The folders are made when they aren't there (only the files, when they
+are); a file that is already there is never overwritten (nothing is
+written). The name is asked for when it isn't given (letters, digits, -
+and _); <Tab> completes the figures there are.
+
+In the manuscript (a file of it is the current buffer), the figure is also
+put below the cursor, with its path from the manuscript's folder, the cursor
+in its caption: >latex
+
+  \begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{../figures/2_final/map}
+    \caption{}
+    \label{fig:map}
+  \end{figure}
+<
+in an .Rmd, a chunk (knitr's figure, `fig:map`): >
+  ```{r map, fig.cap = ""}
+  knitr::include_graphics("../figures/2_final/map.pdf")
+  ```
+<
+A figure that is there already (made before, or by hand) is just put. Not
+in the preamble, nor in an .Rmd's YAML header: that is said. Elsewhere, the
+two files open, and the line that includes the figure is in the unnamed
+register, to paste with `p`.
+
+Drawing it: sent to R (the file, or line by line), the panel is drawn in a
+window, to look at it. |:Manuscript| build in the R script writes it (the
+script run by Rscript, from the root) and then builds the figure, and opens
+it; in the figure's .tex, it builds the figure. If R stops, its message is
+said. The manuscript's build makes the figure (before the manuscript) when
+it changed, or when R drew its panel again (|manuscript-figures|); before
+its panel is drawn, it says so, and where to draw it. R itself only runs
+when you build in the R script.
+
+The folders, the option `figure` (relative to the current folder; a
+manuscript's .manuscript.lua can say them too): >lua
+
+  figure = { base = "figures/1_base", final = "figures/2_final" }
+<
+The two files are the plugin's templates, `templates/figure/script.R` and
+`final.tex`; a `figure/` folder in your `templates` folder replaces either.
+In them, `{{name}}`, `{{script}}`, `{{final}}`, `{{panel}}` (the panel's PDF)
+and `{{panel_tex}}` (the LaTeX R writes) are paths from the root;
+`{{panel_from_final}}` is the panel as the figure reads it.
 
 ==============================================================================
 COMMANDS                                                         *:Manuscript*
 
 :Manuscript new [{template}] [{folder}]
                                 A new manuscript (|manuscript-new|).
+:Manuscript figure [{name}]     A new figure: its R side and its LaTeX side;
+                                in the manuscript, also put at the cursor
+                                (|manuscript-figure|).
 :Manuscript build [{part}|all|watch] [{variant}] [{name}.pdf]
                                 The PDF of the current part, a part, or the
                                 whole; watch: on each write
@@ -556,7 +626,11 @@ No setup() is needed. These are the defaults: >lua
     figures = true,          -- build its standalone figures when they
                              -- changed (|manuscript-figures|)
     latexdiff = { "--math-markup=whole" }, -- latexdiff's options
-    templates = nil,         -- a folder of your templates (:Manuscript new)
+    templates = nil,         -- a folder of your templates (:Manuscript new;
+                             -- its figure/: :Manuscript figure's files)
+    figure = { base = "figures/1_base", final = "figures/2_final" },
+                             -- where :Manuscript figure puts a figure's
+                             -- R side and LaTeX side (|manuscript-figure|)
     identity = nil,          -- more words an anonymous submission must not
                              -- have (who you are)
     variants = {},           -- your variants (|manuscript-variants|)

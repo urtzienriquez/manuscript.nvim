@@ -4,6 +4,7 @@ manuscript-archive	manuscript.txt	/*manuscript-archive*
 manuscript-build	manuscript.txt	/*manuscript-build*
 manuscript-diff	manuscript.txt	/*manuscript-diff*
 manuscript-export	manuscript.txt	/*manuscript-export*
+manuscript-figure	manuscript.txt	/*manuscript-figure*
 manuscript-figures	manuscript.txt	/*manuscript-figures*
 manuscript-keymaps	manuscript.txt	/*manuscript-keymaps*
 manuscript-knit	manuscript.txt	/*manuscript-knit*
