@@ -1,10 +1,10 @@
 -- :Manuscript export: Word files of the manuscript, one per part (main, appendix1...), in a new
--- folder export/<date>/ beside the root. What toword did: knit, make the LaTeX readable by pandoc
+-- folder word/<date>/ beside the root. What toword did: knit, make the LaTeX readable by pandoc
 -- (prepare.lua), convert with pandoc (citeproc, the filters in filters/, a reference .docx), and
 -- align the author block. The intermediate files stay in Neovim's cache, never in your folder.
 --
--- Each export is a snapshot of what was sent (see snapshot.lua): its Word files, and in .manuscript/
--- the LaTeX they were made from, which merge and diff use.
+-- Each export keeps what it was made from (see snapshot.lua): its Word files are what merge
+-- compares a revised one with, and its .sent/ what diff compares with.
 local job = require("manuscript.job")
 local project_ = require("manuscript.project")
 local plugin = require("manuscript")
@@ -23,20 +23,9 @@ function M.cache(project, what)
   return dir
 end
 
--- export/<date>/ (or <date>-2, -3... for another export that day), new.
+-- word/<date>/ (or <date>-2, -3... for another export that day), new.
 function M.new_folder(project)
-  local base = vim.fs.joinpath(project.dir, project.options.export_dir)
-  vim.fn.mkdir(base, "p")
-  if not vim.uv.fs_stat(vim.fs.joinpath(base, ".gitignore")) then -- (the exports stay out of git)
-    write(vim.fs.joinpath(base, ".gitignore"), "*\n")
-  end
-  local name, n = os.date("%Y-%m-%d"), 1
-  while vim.uv.fs_stat(vim.fs.joinpath(base, n == 1 and name or name .. "-" .. n)) do
-    n = n + 1
-  end
-  local dir = vim.fs.joinpath(base, n == 1 and name or name .. "-" .. n)
-  vim.fn.mkdir(vim.fs.joinpath(dir, ".manuscript"), "p")
-  return dir
+  return require("manuscript.snapshot").new_folder(project, "word", os.date("%Y-%m-%d"))
 end
 
 -- The citation style: the option, else an .Rmd's (csl: in its YAML header, as rmarkdown takes it),
@@ -172,7 +161,7 @@ function M.convert(project, name, tex, docx, cache)
   local reference = options.reference_docx and vim.fs.normalize(vim.fs.joinpath(project.dir, options.reference_docx))
     or plugin.path("assets", "reference.docx")
   vim.list_extend(cmd, { "--reference-doc=" .. reference, "--resource-path=" .. cache .. ":" .. project.dir, "-o", docx })
-  local r = job.run(cmd, { cwd = cache, env = { TOWORD_DPI = tostring(options.dpi) } })
+  local r = job.run(cmd, { cwd = cache, env = { TOWORD_DPI = "200" } })
   if r.code ~= 0 then
     job.fail(("pandoc couldn't convert %s:\n%s"):format(name, job.tail(r)))
   end
@@ -187,15 +176,15 @@ function M.run(on_done)
     local cache = M.cache(project, "export")
     local texs = require("manuscript.knit").parts(project, cache)
     local folder = M.new_folder(project)
-    local made, files = {}, {}
+    local made = {}
     job.range(80, 100)
     for k, part in ipairs(project.parts) do
       job.say(("converting %s (%d/%d)"):format(part.name, k, #project.parts), math.floor((k - 1) / #project.parts * 100))
       local file = ("%s_%s.docx"):format(part.name, vim.fs.basename(folder)) -- (main_2026-11-25.docx: a version)
       M.convert(project, part.name, texs[part.name], vim.fs.joinpath(folder, file), cache)
-      made[#made + 1], files[part.name] = file, file
+      made[#made + 1] = file
     end
-    require("manuscript.snapshot").record(project, folder, texs, files)
+    require("manuscript.snapshot").record(project, folder, texs)
     vim.schedule(function() project_.remember(project.root) end)
     job.say(("exported to %s: %s"):format(vim.fn.fnamemodify(folder, ":~:."), table.concat(made, ", ")))
   end, on_done, "export")

@@ -1,8 +1,12 @@
 % !TeX root = 1_index.Rnw
 \maketitle
 
+\noindent\textbf{Running title:} \paperrunningtitle
+
 \begin{abstract}
 \end{abstract}
+
+\noindent\textbf{Keywords:} \paperkeywords
 
 \section{Introduction}
 
@@ -14,6 +18,19 @@
 
 \ifanonymous\else
 \section*{Acknowledgements}
+\paperacknowledgements
+
+\section*{Funding}
+\paperfunding
+
+\section*{Conflict of interest}
+\paperconflicts
+
+\section*{Author contributions}
+\papercontributions
+
+\section*{Data availability}
+\paperdata
 \fi
 
 \printbibliography[heading=bibnumbered, title={References}]

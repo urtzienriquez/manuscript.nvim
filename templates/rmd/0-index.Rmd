@@ -7,7 +7,7 @@ bibliography: references.bib
 
 ```{r setup, include=FALSE}
 library(knitrmini)
-opts_chunk$set(cache = 2, echo = FALSE, message = FALSE, warning = FALSE,
+opts_chunk$set(cache = 2, cache.path = ".build/cache/", echo = FALSE, message = FALSE, warning = FALSE,
                fig.width = 6, fig.height = 4, fig.align = "center", fig.pos = "!htb")
 ```
 

@@ -127,8 +127,8 @@ end
 -- figure's: pdfLaTeX, or LuaLaTeX if it loads fontspec; else the option.
 function M.engine(project)
   if project.kind == "tex" then
-    local text = (project_.read(project.root) or ""):gsub("%%[^\n]*", "")
-    if text:find("\\documentclass%s*%b[]%s*{standalone}") or text:find("\\documentclass%s*{standalone}") then
+    local text = project_.standalone(project.root)
+    if text then
       return text:find("fontspec") and "lualatex" or "pdflatex"
     end
   end

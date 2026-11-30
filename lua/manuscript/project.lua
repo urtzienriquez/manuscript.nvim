@@ -14,6 +14,15 @@ function M.read(path)
   return text
 end
 
+-- Whether a LaTeX file is a standalone figure (\documentclass{standalone}, comments out): its text
+-- without comments, or nil.
+function M.standalone(path)
+  local text = (M.read(path) or ""):gsub("%%[^\n]*", "")
+  if text:find("\\documentclass%s*%b[]%s*{standalone}") or text:find("\\documentclass%s*{standalone}") then
+    return text
+  end
+end
+
 -- Its kind, by its name: "rnw" (Rnoweb), "jnw" (Noweb with Julia: Knit.jl), "rmd" or "tex" (nil:
 -- none of them).
 function M.kind(path)

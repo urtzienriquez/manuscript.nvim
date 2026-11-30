@@ -13,6 +13,7 @@
 library(knitrmini)
 opts_chunk$set(
   cache = 2,
+  cache.path = ".build/cache/",
   echo = FALSE,
   message = FALSE,
   warning = FALSE,

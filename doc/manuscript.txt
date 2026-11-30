@@ -23,14 +23,22 @@ the same way, with the same commands:
                             the LaTeX that compiles them, anonymous or not
   |:Manuscript| diff        a PDF with the changes since what you sent or
                             submitted, as tracked changes
-  |:Manuscript| respond     the response to the reviewers, a point for each
-                            of their comments
+  |:Manuscript| respond     the response to the reviewers: each of their
+                            comments quoted, your answer after it
   |:Manuscript| archive     the code and data of its repository, zipped
 
 It defines one command, |:Manuscript|, and no keymaps (see
 |manuscript-keymaps|). Nothing is written in your manuscript's folder but
-the PDFs you build, and .build/, export/, submission/ and diff/, which keep
-themselves out of git.
+the PDFs you build, and these folders, which keep themselves out of git:
+
+  .build/                 the builds' files (LaTeX's, knitr's cache)
+  word/<date>/            each export: a Word file per part
+  submissions/<variant>-<date>/
+                          each submission: what the journal gets
+  diffs/                  the PDFs of changes between versions
+
+Each export and submission also keeps, hidden in `.sent/`, the LaTeX it was
+made from and its .bib: what |:Manuscript| diff compares with.
 
                                                          *manuscript-progress*
 Builds, exports and diffs run in the background, each with one message
@@ -144,9 +152,8 @@ The progress message says each step, and how it ended: >
   main.pdf ready, references not checked: the whole manuscript doesn't build
 <
 A part that refers to nothing outside itself is just built. A build you ask
-for meanwhile stops the check (it checks in its turn). `check_numbers =
-false`: no check. An export and a submission build the whole first, every
-time.
+for meanwhile stops the check (it checks in its turn). An export and a
+submission build the whole first, every time.
 
 The PDF opens the first time (with |vim.ui.open()|); viewers such as zathura
 or sioyek reload it by themselves after that. LaTeX's errors go to the
@@ -154,14 +161,8 @@ or sioyek reload it by themselves after that. LaTeX's errors go to the
 (else in the .tex), and leave it when a build succeeds. A build asked for
 while another runs follows it (two at once would write the same files).
 
-:Manuscript build watch builds when a file of a manuscript (.Rnw, .tex, .bib)
-is written; again, it stops (`build_on_save = true` from the start).
-
-:Manuscript clean removes .build/ (every build's files, and the labels of
-the whole); :Manuscript clean {part} (or {name}: a variant's build,
-main-anon, or one under a name), those of that build only. The PDFs stay.
-(After a clean, the next build of a part updates its references.) Files that
-builds left beside the root before .build/ existed go too.
+To start the builds afresh, delete .build/: the next build of a part makes
+the whole first, for its references.
 
                                                         *manuscript-figures*
 Figures are built by hand, never by the manuscript's build (nor its export,
@@ -171,7 +172,8 @@ the figure, the manuscript. A figure's PDF that isn't there is LaTeX's
 error.
 
 :Manuscript build in a figure's .tex (a standalone document) builds just
-it, in pdfLaTeX (LuaLaTeX if it loads fontspec). In the R script of a figure
+it, in pdfLaTeX (LuaLaTeX if it loads fontspec); only its PDF goes beside
+it, LaTeX's files stay in Nvim's cache. In the R script of a figure
 |:Manuscript| figure new made, it draws the panel first, then builds the
 figure (|manuscript-figure|).
 
@@ -179,7 +181,7 @@ figure (|manuscript-figure|).
 EXPORT                                                     *manuscript-export*
 
 :Manuscript export makes a Word file of each part in a new folder of the
-manuscript's: `export/<date>/` (`<date>-2`, ... for another one that day).
+manuscript's: `word/<date>/` (`<date>-2`, ... for another one that day).
 Each file is named after its part and the folder, `main_2026-11-25.docx`, so
 the versions you send don't overwrite each other at your collaborators'.
 For an .Rnw root, each part is knitted as you would by hand: a copy of the
@@ -206,10 +208,9 @@ neoffice.nvim writes it), is the bibliography's entry where you write it, in
 that style (without its final period, as biblatex prints it), its notes
 around it; it isn't added to the bibliography.
 
-Each export is a snapshot of what you sent: its folder also keeps, in
-`.manuscript/`, the LaTeX its Word files were made from and the git commit
-(and a copy of the sources if they had changes not committed). |:Manuscript|
-merge and diff use it.
+Each export keeps what you sent: its Word files, which |:Manuscript| merge
+compares a revised one with, and in `.sent/` the LaTeX they were made from
+and the .bib, which |:Manuscript| diff compares with.
 
 ==============================================================================
 MERGE                                                       *manuscript-merge*
@@ -296,6 +297,8 @@ around the edits stay as they are.
 - A computed value (`\Sexpr{}`), a reference, a unit or a formula edited in
   the document is kept as it is, and listed. Deleted with the text around it,
   it goes with it.
+- A text the preamble defines (`\newcommand{\paperacknowledgements}{...}`,
+  in 01_metadata.tex) is edited in its definition, where it is written.
 - Unresolved comments are listed at their line in the source (resolved ones
   were dealt with during the review).
 - If your source changed since the export, where the document changed it
@@ -310,7 +313,7 @@ DIFF                                                         *manuscript-diff*
 
 :Manuscript diff [{part}] [{variant}] [{old}] [{new}] [{oldkey}={newkey} ...]
 makes a PDF with the changes between two versions of the manuscript, marked
-as tracked changes (latexdiff), in `diff/<old>-vs-<new>.pdf`, and opens it
+as tracked changes (latexdiff), in `diffs/<old>-vs-<new>.pdf`, and opens it
 (the first time: then your PDF viewer reloads it). Its LaTeX files are kept
 in .build/diff/, so making the same diff again runs LaTeX only as much as
 needed. With a variant, it is built with its switches (an anonymous diff for
@@ -318,8 +321,8 @@ a double-blind resubmission). A version is:
 
   (none), @              the last export or submission: what you sent
   @2, @2026-10-23, @geb  an export or a submission, by its place (@1 is the
-                         last; see :Manuscript versions) or its folder's
-                         name (@geb: the last submission to geb)
+                         last; <Tab> lists them) or its folder's name
+                         (@geb: the last submission to geb)
   HEAD, c2ffc81, v1      a git revision: the manuscript's files as they were
                          then, knitted with today's data and code
   path                   a .tex file (as it is), or an .Rnw/.tex root or its
@@ -327,7 +330,7 @@ a double-blind resubmission). A version is:
   .                      the manuscript now (the default {new})
 
 With a part's name (main, appendix1...), only that part is compared:
-`:Manuscript diff main` gives `diff/main-<export>-vs-now.pdf`, the changes to
+`:Manuscript diff main` gives `diffs/main-<export>-vs-now.pdf`, the changes to
 the main text since what you sent; `:Manuscript diff appendix1 HEAD~2` those
 to the appendix since a revision. An export kept each part's LaTeX; the
 manuscript now and a git revision are knitted with only that part (as a
@@ -388,7 +391,7 @@ take a variant too.
 SUBMIT                                                     *manuscript-submit*
 
 :Manuscript submit [{variant}] [anonymous|named] makes what a journal asks
-for, in a new folder submission/<variant>-<date>/:
+for, in a new folder submissions/<variant>-<date>/:
 
   main.pdf                the main text (the part "main", or the first),
                           built with the variant's switches
@@ -400,7 +403,11 @@ for, in a new folder submission/<variant>-<date>/:
     main.tex                knitted, its `\input{}`s inlined, its comments
                             out, the switches resolved in the text: an
                             anonymous source has no authors at all, not even
-                            in a branch TeX would skip
+                            in a branch TeX would skip; the commands it
+                            defines without arguments replaced by their
+                            text (`\paperkeywords`, `\R`); the definitions
+                            it never uses out (the appendices' in a main
+                            text without them)
     figures/                the pictures it reads (those a macro makes too:
                             `\includegraphics{panels/p_#1}`), paths rewritten
     references.bib          only the entries it cites (and their crossref),
@@ -435,8 +442,8 @@ A variant's `submit` table changes how: >lua
     extras = { "title_page", "cover_letter", "response" },
   }
 <
-A submission is recorded as an export is (the LaTeX it was made from, the
-commit): `:Manuscript diff @geb` makes the tracked changes since it. A
+A submission keeps what it was made from, as an export does (in `.sent/`):
+`:Manuscript diff @geb` makes the tracked changes since it. A
 resubmission (another one with the same variant) has them in it too:
 changes_since_<the last one>.pdf, built with the variant's switches
 (anonymous, for a double-blind journal). `changes = false` in the variant's
@@ -447,12 +454,24 @@ RESPOND                                                   *manuscript-respond*
 
 :Manuscript respond opens response.tex beside the root, or, the first time,
 a buffer for the reviewers' comments: paste them as the journal sent them
-(the whole decision letter will do), and |:w| writes response.tex, with a
-point for each comment, quoted, and room for your answer after it. A
-reviewer starts at a line that names one ("Reviewer #2:", "Comments of
-Referee 1", "Associate Editor"); a point at a line numbered as reviewers do
-(1., 2), (3), Comment 4, R1.5, a bullet), or, when none is, at each
-paragraph. In it, `\changed{label}` says where a change is: its page in the
+(the whole decision letter will do), and |:w| writes response.tex: under each
+reviewer, each comment quoted as they wrote it (their numbers too, none
+added), one after another. Write your answer after each one, as plain text:
+>latex
+  \begin{reviewer}
+  1. Please report the deviance explained.
+  \end{reviewer}
+
+  Done: we now report it \changed{txt:deviance}.
+<
+A comment to answer in pieces: end the quote where you answer, and quote
+the rest again (\end{reviewer}, your answer, \begin{reviewer}). Several
+comments with one answer: the answer after the last of them.
+
+A reviewer starts at a line that names one ("Reviewer #2:", "Comments of
+Referee 1", "Associate Editor"); a comment at a line numbered as reviewers
+do (1., 2), (3), Comment 4, R1.5, a bullet), or, when none is, at each
+paragraph. `\changed{label}` says where a change is: its page in the
 revised manuscript (from its last build of the whole, .build/<root>/; xr).
 |:Manuscript| submit builds it into response.pdf.
 
@@ -460,7 +479,7 @@ revised manuscript (from its last build of the whole, .build/<root>/; xr).
 ARCHIVE                                                   *manuscript-archive*
 
 :Manuscript archive puts the code and data of the manuscript's repository in
-one zip, for Zenodo or Dryad: submission/<repository>-<date>.zip. Its files
+one zip, for Zenodo or Dryad: submissions/<repository>-<date>.zip. Its files
 are those git tracks, as they are now (it says so when some changed since
 the last commit), with those of `archive.include` (results kept out of git)
 and without those of `archive.exclude`: globs relative to the repository,
@@ -484,7 +503,18 @@ landscape pages (`\begin{landscape}`; in an .Rmd, `\blandscape` and
 `\elandscape`, Markdown between them; and pictures no wider than the
 text), a title page and a cover letter for |manuscript-submit| (documents
 of their own: no number), an empty references.bib and a .manuscript.lua for
-its variants. Your own: the folders of the option `templates` (they win by
+its variants.
+
+Everything about the paper but its text is written once, in
+01_metadata.tex: the title, the running title (`\paperrunningtitle`), the
+keywords (`\paperkeywords`), the authors and their affiliations, and the
+statements (`\paperacknowledgements`, `\paperfunding`, `\paperconflicts`,
+`\papercontributions`, `\paperdata`). The main text prints them in the
+usual order: the title, the authors, the running title, the abstract, the
+keywords, the text, the statements, the references. An anonymous one has
+neither the authors nor the statements (`\ifanonymous`). The title page
+prints all of them: keep there what a journal asks for, delete the rest.
+A submission's LaTeX has them as plain text (|manuscript-submit|). Your own: the folders of the option `templates` (they win by
 name). <Tab> completes them.
 
                                                            *manuscript-figure*
@@ -535,11 +565,9 @@ builds the figure, and opens it; in the figure's .tex, it builds the figure.
 If R stops, its message is said. The manuscript's build only includes the
 figure's PDF (|manuscript-figures|).
 
-The folders, the option `figure` (relative to the current folder; a
-manuscript's .manuscript.lua can say them too): >lua
+Its folders, from the current folder: figures/1_base/ (the R script and its
+panel) and figures/2_final/ (the figure), made when missing.
 
-  figure = { base = "figures/1_base", final = "figures/2_final" }
-<
 The two files are the plugin's templates, `templates/figure/script.R` and
 `final.tex`; a `figure/` folder in your `templates` folder replaces either.
 In them, `{{name}}` is the figure's name; `{{base}}` (its folder),
@@ -556,13 +584,10 @@ COMMANDS                                                         *:Manuscript*
                                 (|manuscript-figure|).
 :Manuscript figure insert [{name}]
                                 A figure put at the cursor, in the manuscript.
-:Manuscript build [{part}|all|watch] [{variant}] [{name}.pdf]
+:Manuscript build [{part}|all] [{variant}] [{name}.pdf]
                                 The PDF of the current part, a part, or the
-                                whole; watch: on each write
-                                (|manuscript-build|).
-:Manuscript clean [{part}|{name}]
-                                What the builds left (all, or a build's).
-:Manuscript export              Word files of the manuscript in export/<date>/
+                                whole (|manuscript-build|).
+:Manuscript export              Word files of the manuscript in word/<date>/
                                 (|manuscript-export|).
 :Manuscript merge [{manuscript}] [{export}]
                                 In a document: its edits into the sources, in
@@ -576,8 +601,6 @@ COMMANDS                                                         *:Manuscript*
                                 (|manuscript-respond|).
 :Manuscript archive             The repository's code and data, zipped
                                 (|manuscript-archive|).
-:Manuscript versions            The exports and submissions, for
-                                :Manuscript diff @N.
 
 Alone, it lets you pick one.
 
@@ -588,7 +611,6 @@ manuscript.nvim sets no keymaps. For example: >lua
 
   vim.keymap.set("n", "<leader>mb", "<Cmd>Manuscript build<CR>", { desc = "Build this part" })
   vim.keymap.set("n", "<leader>mB", "<Cmd>Manuscript build all<CR>", { desc = "Build the whole" })
-  vim.keymap.set("n", "<leader>mc", "<Cmd>Manuscript clean<CR>", { desc = "Clean the build" })
   vim.keymap.set("n", "<leader>me", "<Cmd>Manuscript export<CR>", { desc = "Export to Word" })
   vim.keymap.set("n", "<leader>md", "<Cmd>Manuscript diff<CR>", { desc = "Changes since the last export" })
   -- or on the command line, for a variant, a part, a version (<Tab> completes them)
@@ -607,30 +629,22 @@ OPTIONS                                                   *manuscript-options*
 No setup() is needed. These are the defaults: >lua
 
   require("manuscript").setup({
-    export_dir = "export",   -- where exports go, in the manuscript's folder
     csl = nil,               -- the citation style: an .Rmd's csl:, a .csl in
                              -- the manuscript's folder, or the bundled one
     reference_docx = nil,    -- the Word file whose styles exports use
     move_figures = false,    -- figures at the end of each Word file
     move_tables = false,     -- tables at the end
-    dpi = 200,               -- PDF figures become PNG at this resolution
     knit = nil,              -- "knitrmini", "knitr", "rmarkdown" (an .Rmd)
                              -- or "knit.jl" (a .jnw); nil: see
                              -- |manuscript-knit|
     julia = { "julia" },     -- the Julia worker's command (.jnw files)
     latex = "lualatex",      -- the LaTeX engine for PDFs: "lualatex",
                              -- "pdflatex" or "xelatex"
-    build_on_save = false,   -- :Manuscript build on each write
-    latexdiff = { "--math-markup=whole" }, -- latexdiff's options
     templates = nil,         -- a folder of your templates (:Manuscript new;
                              -- its figure/: :Manuscript figure new's)
-    figure = { base = "figures/1_base", final = "figures/2_final" },
-                             -- where :Manuscript figure new puts a figure's
-                             -- R side and LaTeX side (|manuscript-figure|)
     identity = nil,          -- more words an anonymous submission must not
                              -- have (who you are)
     variants = {},           -- your variants (|manuscript-variants|)
-    check_numbers = true,    -- after a part's build (|manuscript-numbers|)
     archive = nil,           -- { include = {...}, exclude = {...} }
                              -- (|manuscript-archive|)
   })

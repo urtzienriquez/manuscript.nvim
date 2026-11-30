@@ -56,7 +56,8 @@ end
 -- The labels of the whole's last build (the snapshot): .build/<root>-labels.aux, \newlabel lines as
 -- knitrmini's and Knit.jl's (which read it, copied beside a part's copy of the root).
 function M.snapshot(project)
-  return vim.fs.joinpath(project.dir, ".build", project.name .. "-labels.aux")
+  local builds = vim.fs.dirname(require("manuscript.build").dir(project, project.name)) -- (.build/, a figure's in the cache)
+  return vim.fs.joinpath(builds, project.name .. "-labels.aux")
 end
 
 -- Writes the snapshot from a whole's build (its .aux, and those of its \include{}s).

@@ -54,15 +54,9 @@ function M.version(project, spec, cache, as, part)
     end
     if not found then
       job.fail(#list == 0 and "no export yet (:Manuscript export): give a version to compare with, as HEAD or a commit"
-        or "no export " .. spec .. " (:Manuscript versions lists them)")
+        or "no export or submission " .. spec .. " (<Tab> lists them)")
     end
-    local bibs = ""
-    local sources = vim.fs.joinpath(found.dir, ".manuscript", "sources")
-    for _, path in ipairs(project.bibs) do -- (its .bib: copied if it wasn't committed, else from its commit)
-      local rel = path:sub(#project.dir + 2)
-      bibs = bibs .. (project_.read(vim.fs.joinpath(sources, rel))
-        or found.manifest.commit and git(project, { "show", found.manifest.commit .. ":./" .. rel }) or "") .. "\n"
-    end
+    local bibs = snapshot.bib(found)
     local tex = snapshot.tex(found, part and part.name)
     if not vim.uv.fs_stat(tex) then
       job.fail(("the export %s has no %s (exported before it was a part?)"):format(found.name, vim.fs.basename(tex)))
@@ -235,7 +229,7 @@ function M.run(args, on_done)
     write(a, M.citations(project_.flatten(read(old.tex), project.dir), renames))
     write(b, M.citations(project_.flatten(read(new.tex), project.dir), {}))
     job.say(("(3/4) comparing %s and %s"):format(old.label, new.label), 50)
-    local r = job.run(vim.list_extend(vim.list_extend({ "latexdiff" }, project.options.latexdiff), { "a.tex", "b.tex" }), { cwd = cache })
+    local r = job.run({ "latexdiff", "--math-markup=whole", "a.tex", "b.tex" }, { cwd = cache })
     if r.code ~= 0 then
       job.fail("latexdiff failed:\n" .. job.tail(r))
     end
@@ -247,11 +241,7 @@ function M.run(args, on_done)
         :gsub("(\\RequirePackage%[normalem%]{ulem}[^\n]*)", "%1\n\\RequirePackage{lua-ul}", 1)
     end
     diff = diff:gsub("(\n\\begin{document}[^\n]*\n)", "%1\\setlength{\\emergencystretch}{3em}\n", 1)
-    local folder = vim.fs.joinpath(project.dir, "diff")
-    vim.fn.mkdir(folder, "p")
-    if not vim.uv.fs_stat(vim.fs.joinpath(folder, ".gitignore")) then
-      write(vim.fs.joinpath(folder, ".gitignore"), "*\n")
-    end
+    local folder = snapshot.folder(project, "diffs")
     local title = ((part and part.name .. "-" or "") .. old.label .. "-vs-" .. new.label .. (variant and "-" .. variant or ""))
       :gsub("[^%w._-]", "_")
     local out = vim.fs.joinpath(folder, title .. ".pdf")

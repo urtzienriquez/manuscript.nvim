@@ -1,16 +1,16 @@
 -- :Manuscript figure new [name]: a new figure's two sides, from the project's root (the current
 -- folder): its R side, figures/1_base/<name>.R, which draws the panel <name>.pdf beside it
 -- (tikzDevice), and its LaTeX side, figures/2_final/<name>.tex, a standalone TikZ overlay on the
--- panel, which the manuscript includes (built by hand: :Manuscript build). The folders: the option
--- `figure` ({ base, final }, relative to the current folder), made when missing. Files are never
+-- panel, which the manuscript includes (built by hand: :Manuscript build). The folders are made
+-- when missing. Files are never
 -- overwritten. The two files come from templates/figure/ (script.R, final.tex); a figure/ folder
 -- in your `templates` replaces either. :Manuscript figure insert [name]: one there is, put below
 -- the cursor in a file of the manuscript.
 local M = {}
 
 local FILES = {
-  { template = "script.R", folder = "base", ext = ".R" },
-  { template = "final.tex", folder = "final", ext = ".tex" },
+  { template = "script.R", folder = "base", dir = "figures/1_base", ext = ".R" },
+  { template = "final.tex", folder = "final", dir = "figures/2_final", ext = ".tex" },
 }
 
 -- `path` relative to the folder `from` (both absolute): "../1_base/map.pdf".
@@ -67,7 +67,7 @@ local function place(name, cwd)
   local options = require("manuscript").options(manuscript_dir(cwd) or cwd)
   local paths = {}
   for _, f in ipairs(FILES) do
-    paths[f.folder] = vim.fs.joinpath(vim.fs.normalize(vim.fs.joinpath(cwd, options.figure[f.folder])), name .. f.ext)
+    paths[f.folder] = vim.fs.joinpath(vim.fs.normalize(vim.fs.joinpath(cwd, f.dir)), name .. f.ext)
   end
   return options, paths
 end
@@ -154,10 +154,6 @@ function M.of_script(path, cwd)
   end
 end
 
-local function standalone(text)
-  return (text or ""):find("\\documentclass%s*%b[]%s*{standalone}") or (text or ""):find("\\documentclass%s*{standalone}")
-end
-
 -- The manuscript the current buffer is a file of (not a standalone figure's): its root, or nil.
 local function buffer_manuscript()
   local project = require("manuscript.project")
@@ -166,7 +162,7 @@ local function buffer_manuscript()
     return nil
   end
   local root = project.root(file)
-  return root and not standalone(project.read(root)) and root or nil
+  return root and not project.standalone(root) and root or nil
 end
 
 -- Whether line `row` of the current buffer is before its \begin{document} (or in an .Rmd's YAML header).

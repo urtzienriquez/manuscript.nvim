@@ -1,4 +1,4 @@
--- :Manuscript build [part|all|watch], :Manuscript clean [part|all]: the PDF of the manuscript, or of
+-- :Manuscript build [part|all]: the PDF of the manuscript, or of
 -- one of its parts, as you would make it by hand (knitrmini::knit(..., engine = "lualatex")), in the
 -- background. A part is knitted from a copy of the root with only its child chunk evaluated (see
 -- knit.lua), into <part>.tex/.pdf beside the root; the whole into <root>.tex/.pdf. The auxiliary
@@ -277,6 +277,9 @@ M.times = vim.fs.joinpath(vim.fn.stdpath("cache"), "manuscript", "build-times.js
 -- Where a build's LaTeX runs: .build/<target>/ in the manuscript's folder (its .tex, latexmk's
 -- files; the PDF is copied beside the root). .build/ keeps itself out of git.
 function M.dir(project, target)
+  if project.kind == "tex" and project_.standalone(project.root) then -- (a figure's: in the cache, only its PDF beside it)
+    return require("manuscript.export").cache(project, vim.fs.joinpath("build", target))
+  end
   local top = vim.fs.joinpath(project.dir, ".build")
   local dir = vim.fs.joinpath(top, target)
   vim.fn.mkdir(dir, "p")
@@ -361,7 +364,7 @@ function compile(project, part, label, job_name, variant, inside)
   end
   say("LaTeX")
   job.run({ "latexmk", require("manuscript").latexmk_flag(knit.engine(project)), "-interaction=nonstopmode",
-    "-outdir=" .. rel, "-jobname=" .. job_name, "-usepretex=" .. require("manuscript.variants").pretex(project, variant),
+    "-outdir=" .. outdir, "-jobname=" .. job_name, "-usepretex=" .. require("manuscript.variants").pretex(project, variant),
     tex }, { cwd = dir })
   local pdf, log = vim.fs.joinpath(outdir, job_name .. ".pdf"), vim.fs.joinpath(outdir, job_name .. ".log")
   if vim.uv.fs_stat(pdf) and not inside then
@@ -421,9 +424,6 @@ function M.run(args, on_done)
     as = arg:match("%.pdf$") and arg or as
     return not arg:match("%.pdf$")
   end, args or {})
-  if args[1] == "watch" then
-    return M.watch()
-  end
   local file = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or nil
   if running then
     again = { vim.list_extend({ as }, args), on_done, file }
@@ -500,7 +500,7 @@ function M.run(args, on_done)
       opened[pdf] = true
       vim.schedule(function() vim.ui.open(pdf) end)
     end
-    if part and project.options.check_numbers ~= false then
+    if part then
       M.check_numbers(project, part, name, variant, pdf)
     end
   end, function(ok)
@@ -552,165 +552,6 @@ function M.check_numbers(project, part, name, variant, pdf)
   knit.clean(project.dir)
   M.show(found, "manuscript build: " .. name)
   job.say(ready .. ", references updated")
-end
-
--- :Manuscript build watch: build when a file of the manuscript is written (again: off).
-local watching
-function M.watch(on, quiet)
-  if on == nil then
-    on = not watching
-  end
-  if watching then
-    pcall(vim.api.nvim_del_augroup_by_id, watching)
-    watching = nil
-  end
-  if on then
-    local timer = assert(vim.uv.new_timer())
-    watching = vim.api.nvim_create_augroup("manuscript_build_watch", { clear = true })
-    vim.api.nvim_create_autocmd("BufWritePost", {
-      group = watching,
-      pattern = { "*.Rnw", "*.rnw", "*.Rmd", "*.rmd", "*.jnw", "*.Jnw", "*.tex", "*.bib" },
-      callback = function(ev)
-        if vim.fs.basename(ev.file):match("^_manuscript") then
-          return
-        end
-        local ok = pcall(project_.root, ev.file)
-        if ok then
-          timer:stop()
-          timer:start(300, 0, vim.schedule_wrap(function() M.run({}) end))
-        end
-      end,
-    })
-  end
-  if not quiet then
-    vim.notify("[manuscript] Building on save: " .. (on and "on" or "off"))
-  end
-end
-
--- The names the manuscript was built under besides its parts' and the whole's (:Manuscript build
--- name.pdf): those with latexmk's files whose .tex has the preamble of the whole's or a part's (an
--- .Rnw manuscript), or whose source is the root (a .tex one, built with -jobname).
-local function other_builds(project, names)
-  local function preamble(path)
-    local text = project_.read(path)
-    return text and text:match("^(.-)\\begin{document}")
-  end
-  local ours = {}
-  for _, name in ipairs(names) do
-    local p = preamble(vim.fs.joinpath(project.dir, name .. ".tex"))
-    if p then
-      ours[p] = true
-    end
-  end
-  local found = {}
-  for file in vim.fs.dir(project.dir) do
-    local name = file:match("^(.+)%.fdb_latexmk$")
-    if name and not name:match("^_manuscript") and not vim.tbl_contains(names, name) then
-      local p = project.kind ~= "tex" and preamble(vim.fs.joinpath(project.dir, name .. ".tex"))
-      local fdb = project.kind == "tex" and project_.read(vim.fs.joinpath(project.dir, file)) or ""
-      if p and ours[p] or fdb:find('"' .. vim.fs.basename(project.root) .. '"', 1, true) then
-        found[#found + 1] = name
-      end
-    end
-  end
-  table.sort(found)
-  return found
-end
-
--- The builds in .build/ named `name` (a variant's, or under a name of its own): their files, in
--- whichever target's folder they are.
-local function built_as(project, name)
-  local found = {}
-  local top = vim.fs.joinpath(project.dir, ".build")
-  for target, kind in vim.fs.dir(top) do
-    if kind == "directory" then
-      for file in vim.fs.dir(vim.fs.joinpath(top, target)) do
-        if file:sub(1, #name + 1) == name .. "." then
-          found[#found + 1] = vim.fs.joinpath(top, target, file)
-        end
-      end
-    end
-  end
-  return found
-end
-
--- :Manuscript clean [part|name|all]: what the builds left: .build/ (all of it, with the labels of
--- the whole; a part's folder; or one build's files), and what builds made before .build/ existed
--- left beside the root. The PDFs stay.
-function M.clean(args, quiet)
-  args = args or {}
-  local ok, project = pcall(project_.find)
-  if not ok then
-    return vim.notify("[manuscript] " .. (type(project) == "table" and project.msg or tostring(project)), vim.log.levels.ERROR)
-  end
-  local whole = base(project.root)
-  local names
-  local usual = { whole }
-  for _, part in ipairs(#project.parts > 1 and project.parts or {}) do
-    usual[#usual + 1] = part.name
-  end
-  if args[1] and args[1] ~= "all" then
-    local part = vim.iter(project.parts):find(function(p) return p.name == args[1] end)
-    if part then
-      names = { #project.parts > 1 and part.name or whole }
-    elseif vim.tbl_contains(other_builds(project, usual), args[1]) then
-      names = { args[1] }
-    elseif #built_as(project, args[1]) > 0 then
-      names = {}
-    else
-      return vim.notify("[manuscript] No part or build " .. args[1], vim.log.levels.ERROR)
-    end
-  else
-    names = vim.list_extend(vim.deepcopy(usual), other_builds(project, usual))
-  end
-  local cleaned = {}
-  local function remove(name)
-    if os.remove(vim.fs.joinpath(project.dir, name)) then
-      cleaned[#cleaned + 1] = name
-    end
-  end
-  for _, name in ipairs(names) do
-    if vim.uv.fs_stat(vim.fs.joinpath(project.dir, name .. ".fdb_latexmk")) then
-      local tex = vim.uv.fs_stat(vim.fs.joinpath(project.dir, name .. ".tex")) and { name .. ".tex" }
-        or { "-jobname=" .. name, vim.fs.basename(project.root) } -- (a .tex manuscript's, under another name)
-      vim.system(vim.list_extend({ "latexmk", "-c" }, tex), { cwd = project.dir }):wait()
-      cleaned[#cleaned + 1] = name .. ".*"
-    end
-    local cached = vim.fs.joinpath(require("manuscript.export").cache(project, "build"), name) -- (a .tex part's)
-    if vim.uv.fs_stat(cached) then
-      vim.fn.delete(cached, "rf")
-      cleaned[#cleaned + 1] = name .. ".* (in the cache)"
-    end
-    for _, ext in ipairs({ ".synctex.gz", "-tikzDictionary", ".nav", ".snm", ".vrb", ".bbl", ".run.xml", "-blx.bib" }) do
-      remove(name .. ext) -- (what latexmk -c leaves: SyncTeX's, beamer's, biblatex's...)
-    end
-  end
-  local top = vim.fs.joinpath(project.dir, ".build")
-  if not args[1] or args[1] == "all" then
-    if vim.uv.fs_stat(top) then
-      vim.fn.delete(top, "rf")
-      cleaned[#cleaned + 1] = ".build/"
-    end
-  else
-    local part = vim.iter(project.parts):find(function(p) return p.name == args[1] end)
-    local folder = vim.fs.joinpath(top, part and #project.parts > 1 and part.name or whole)
-    if part and vim.uv.fs_stat(folder) then
-      vim.fn.delete(folder, "rf")
-      cleaned[#cleaned + 1] = ".build/" .. vim.fs.basename(folder) .. "/"
-    elseif not part then
-      for _, file in ipairs(built_as(project, args[1])) do
-        os.remove(file)
-        cleaned[#cleaned + 1] = file:sub(#project.dir + 2)
-      end
-    end
-  end
-  if not args[1] or args[1] == "all" then
-    remove(whole .. "-labels.aux") -- (the next part's build checks its references against a new one)
-  end
-  if not quiet then
-    vim.notify("[manuscript] " .. (#cleaned > 0 and "Cleaned: " .. table.concat(cleaned, ", ") or "Nothing to clean"))
-  end
-  return cleaned
 end
 
 return M

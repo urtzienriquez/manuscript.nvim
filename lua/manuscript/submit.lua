@@ -1,11 +1,13 @@
--- :Manuscript submit [variant] [anonymous|named]: what a journal asks for, in submission/<variant>-<date>/
+-- :Manuscript submit [variant] [anonymous|named]: what a journal asks for, in submissions/<variant>-<date>/
 --
 --   main.pdf                   the main text, built with the variant's switches (`name`: main)
 --   Appendix_S1.pdf, ...       each part after it (or none: appendices = "inline")
 --   title_page.pdf, ...        title_page.tex, cover_letter.tex, response.tex beside the root, built
 --   latex/                     what compiles main.pdf, and nothing else:
 --     main.tex                   knitted, flattened (\input{}s inlined), comments out, the switches
---                                resolved in the text (an anonymous source has no authors at all)
+--                                resolved in the text (an anonymous source has no authors at all),
+--                                its own commands for text replaced by it, the definitions
+--                                nothing uses out
 --     figures/                   the pictures it reads, its paths rewritten (`flat`: beside main.tex)
 --     references.bib             only the entries it cites; main.bbl
 --     *.sty, *.cls...            the local packages and classes it reads
@@ -191,7 +193,8 @@ end
 
 -- The source of a submission from a build's knitted LaTeX: flattened, comments out (unless
 -- `comments`), the switches resolved with their values, \manuscriptvariant replaced, the switches'
--- guards gone.
+-- guards gone, the commands it defines without arguments replaced by their text (\paperkeywords),
+-- and the definitions nothing uses (the appendices' in a main text without them).
 function M.source(text, dir, values, variant, comments)
   text = project_.flatten(text, dir)
   if not comments then
@@ -203,6 +206,7 @@ function M.source(text, dir, values, variant, comments)
     text = text:gsub("[ \t]*\\ifcsname%s+if" .. name .. "%s*\\endcsname%s*\\else%s*\\expandafter%s*\\newif%s*\\csname%s+if"
       .. name .. "%s*\\endcsname%s*\\fi[ \t]*\n?", "")
   end
+  text = latex.unused(latex.expand(text))
   return (text:gsub("\n[ \t]*\n[ \t]*\n[%s]*", "\n\n")) -- (where blocks went: one blank line)
 end
 
@@ -420,17 +424,8 @@ function M.run(args, on_done)
       job.need("Rscript", "to knit " .. vim.fs.basename(project.root))
     end
 
-    -- the folder: submission/<variant>-<date>/
-    local base = vim.fs.joinpath(project.dir, "submission")
-    vim.fn.mkdir(base, "p")
-    if not vim.uv.fs_stat(vim.fs.joinpath(base, ".gitignore")) then
-      write(vim.fs.joinpath(base, ".gitignore"), "*\n")
-    end
-    local stem, n = (name or "manuscript") .. "-" .. os.date("%Y-%m-%d"), 1
-    while vim.uv.fs_stat(vim.fs.joinpath(base, n == 1 and stem or stem .. "-" .. n)) do
-      n = n + 1
-    end
-    local folder = vim.fs.joinpath(base, n == 1 and stem or stem .. "-" .. n)
+    -- the folder: submissions/<variant>-<date>/
+    local folder = require("manuscript.snapshot").new_folder(project, "submission", (name or "manuscript") .. "-" .. os.date("%Y-%m-%d"))
     local src = vim.fs.joinpath(folder, "latex")
     vim.fn.mkdir(src, "p")
     local ok, err = pcall(function()
@@ -563,20 +558,20 @@ function M.run(args, on_done)
       -- compared with it next (its own task: a diff)
       local snapshot = require("manuscript.snapshot")
       local last = vim.iter(snapshot.list(project)):find(function(x)
-        return x.manifest.kind == "submission" and x.manifest.variant == name and x.dir ~= folder
+        return x.kind == "submission" and x.variant == (name or "manuscript") and x.dir ~= folder
       end)
       if last and settings.changes ~= false then
         -- (with the variant's switches: a manuscript's own, or anon's for an anonymity forced here)
         local known = require("manuscript").options(project.dir)
         local v = (vim.tbl_extend("force", variants.BUILTIN, known.variants or {}))[name] and name or (anonymous and "anon" or nil)
         local title = (last.name .. "-vs-now" .. (v and "-" .. v or "")):gsub("[^%w._-]", "_")
-        after = { args = { "@" .. last.name, v }, pdf = vim.fs.joinpath(project.dir, "diff", title .. ".pdf"),
+        after = { args = { "@" .. last.name, v }, pdf = vim.fs.joinpath(project.dir, "diffs", title .. ".pdf"),
           to = vim.fs.joinpath(folder, "changes_since_" .. last.name .. ".pdf") }
       end
       job.range(88, 100)
       job.say("recording it (for diffs)")
       local texs = knit.parts(project, require("manuscript.export").cache(project, "submit"), several)
-      require("manuscript.snapshot").record(project, folder, texs, {}, { kind = "submission", variant = name, anonymous = anonymous })
+      require("manuscript.snapshot").record(project, folder, texs)
 
       local real = vim.tbl_filter(function(i) return not i.cited end, leaks)
       table.sort(leaks, function(x, y) -- (the traces first; self-citations after)

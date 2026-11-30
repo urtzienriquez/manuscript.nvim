@@ -1,5 +1,5 @@
 -- :Manuscript archive: the code and data of the manuscript's repository in one zip, for Zenodo or
--- Dryad: submission/<repository>-<date>.zip. Its files: those git tracks (as they are now), and
+-- Dryad: submissions/<repository>-<date>.zip. Its files: those git tracks (as they are now), and
 -- those of the option `archive.include` (results kept out of git: `{ "results/*.rds" }`), but those
 -- of `archive.exclude`; globs relative to the repository.
 local job = require("manuscript.job")
@@ -55,11 +55,7 @@ function M.run(args, on_done)
     job.title("archive")
     local top = project.git
     local files = M.files(top, project.options.archive)
-    local base = vim.fs.joinpath(project.dir, "submission")
-    vim.fn.mkdir(base, "p")
-    if not vim.uv.fs_stat(vim.fs.joinpath(base, ".gitignore")) then
-      vim.fn.writefile({ "*" }, vim.fs.joinpath(base, ".gitignore"))
-    end
+    local base = require("manuscript.snapshot").folder(project, "submissions")
     local zip = vim.fs.joinpath(base, vim.fs.basename(top) .. "-" .. os.date("%Y-%m-%d") .. ".zip")
     os.remove(zip)
     job.say(("zipping %d files"):format(#files))

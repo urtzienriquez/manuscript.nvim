@@ -190,8 +190,9 @@ end
 
 -- ── The source: its paragraphs ──────────────────────────────────────────────
 
--- The paragraphs of a LaTeX/Rnoweb file (not code chunks): blocks between blank lines, and the
--- arguments of \caption{} and \section{}. Each { path, s, e (in text), line }.
+-- The paragraphs of a LaTeX/Rnoweb file (not code chunks): blocks between blank lines, the
+-- arguments of \caption{} and \section{}, and the texts \newcommand defines (\paperacknowledgements).
+-- Each { path, s, e (in text), line }.
 local function regions(path, text)
   local out, line_of = {}, {}
   local function add(s, e, least) -- (with at least `least` words)
@@ -212,6 +213,17 @@ local function regions(path, text)
         end
         local open = b:find("{", a, true)
         add(s + open, s + group_end(b, open) - 2, 1) -- (a heading of one word too: see M.compute)
+        from, found = b2 + 1, true
+      end
+    end
+    for _, cmd in ipairs({ "newcommand", "providecommand" }) do -- (a text the preamble defines: the metadata's)
+      local from = 1
+      while true do
+        local a, b2 = b:find("\\" .. cmd .. "%*?%s*{?\\%a+}?%s*{", from)
+        if not a then
+          break
+        end
+        add(s + b2, s + group_end(b, b2) - 2, 2)
         from, found = b2 + 1, true
       end
     end
@@ -1651,8 +1663,8 @@ end
 local function exports(project)
   local out = {}
   for _, s in ipairs(require("manuscript.snapshot").list(project)) do
-    for _, part in ipairs(s.manifest.parts or {}) do
-      local docx = require("manuscript.snapshot").docx(s, part)
+    for _, part in ipairs(s.kind == "word" and project.parts or {}) do
+      local docx = require("manuscript.snapshot").docx(s, part.name)
       if vim.uv.fs_stat(docx) then
         out[#out + 1] = docx
       end

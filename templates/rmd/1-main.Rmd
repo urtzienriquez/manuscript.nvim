@@ -1,7 +1,11 @@
 \maketitle
 
+\noindent\textbf{Running title:} \paperrunningtitle
+
 \begin{abstract}
 \end{abstract}
+
+\noindent\textbf{Keywords:} \paperkeywords
 
 # Introduction
 
@@ -13,6 +17,19 @@
 
 \ifanonymous\else
 # Acknowledgements {-}
+\paperacknowledgements
+
+# Funding {-}
+\paperfunding
+
+# Conflict of interest {-}
+\paperconflicts
+
+# Author contributions {-}
+\papercontributions
+
+# Data availability {-}
+\paperdata
 \fi
 
 \printbibliography[heading=bibnumbered, title={References}]

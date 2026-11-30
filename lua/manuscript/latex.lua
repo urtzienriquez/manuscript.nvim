@@ -191,4 +191,134 @@ function M.strip_comments(text)
   return table.concat(out)
 end
 
+-- The definitions of a preamble, each at the start of a line: { s, e (its line's end too, when
+-- nothing else is on it), name, used (a pattern: where the text uses it) }. Commands of letters only
+-- (one with @ in it is a package's); \renewcommand and \renewenvironment change one that exists.
+local function definitions(pre)
+  local out = {}
+  local function add(s, e, name, used)
+    local after = pre:match("^[ \t]*\n()", e + 1)
+    out[#out + 1] = { s = s, e = after and after - 1 or e, name = name, used = used }
+  end
+  local function command(name)
+    return "\\" .. name .. "%f[^%a]"
+  end
+  for s in pre:gmatch("()[^\n]+") do
+    local line = pre:sub(s)
+    local name, at = line:match("^[ \t]*\\newcommand%*?%s*{?\\(%a+)}?()")
+    if not name then
+      name, at = line:match("^[ \t]*\\providecommand%*?%s*{?\\(%a+)}?()")
+    end
+    if not name then
+      name, at = line:match("^[ \t]*\\DeclareRobustCommand%*?%s*{?\\(%a+)}?()")
+    end
+    if name then -- [args][default]{body}
+      local rest = line:sub(at)
+      local i = rest:match("^%s*%b[]()") or 1
+      i = rest:match("^%s*%b[]()", i) or i
+      local e = rest:match("^%s*%b{}()", i)
+      if e then
+        add(s, s + at - 1 + e - 2, name, command(name))
+        if i == 1 then -- (no arguments: its text)
+          out[#out].text = rest:match("^%s*%b{}"):match("^%s*{(.*)}$")
+        end
+      end
+    end
+    name, at = line:match("^[ \t]*\\def\\(%a+)()")
+    if name then -- #1#2{body}
+      local e = line:sub(at):match("^[^{]*%b{}()")
+      if e then
+        add(s, s + at - 1 + e - 2, name, command(name))
+      end
+    end
+    local e
+    name, e = line:match("^[ \t]*\\let\\(%a+)%s*=?%s*\\[%a@]+()")
+    if name then
+      add(s, s + e - 2, name, command(name))
+    end
+    name, at = line:match("^[ \t]*\\newenvironment%*?%s*{(%a+%*?)}()")
+    if name then -- [args][default]{begin}{end}
+      local rest = line:sub(at)
+      local i = rest:match("^%s*%b[]()") or 1
+      i = rest:match("^%s*%b[]()", i) or i
+      e = rest:match("^%s*%b{}%s*%b{}()", i)
+      if e then
+        add(s, s + at - 1 + e - 2, name, "\\begin%s*{" .. vim.pesc(name) .. "}")
+      end
+    end
+    name, e = line:match("^[ \t]*\\newcounter%s*{(%a+)}()")
+    if name then
+      e = line:match("^%s*%b[]()", e) or e
+      add(s, s + e - 2, name, "{" .. name .. "}")
+      out[#out].also = command("the" .. name)
+    end
+  end
+  return out
+end
+
+-- The text with each command its preamble defines without arguments (\newcommand{\name}{text})
+-- replaced by its text where it is used, again until none is left: a submission's LaTeX without
+-- commands of its own for text (\paperkeywords, \R). As TeX reads it, the spaces after a use go
+-- (and one end of line, not a blank line). A text with # or a comment in it is left as it is.
+function M.expand(text)
+  local body = text:find("\\begin%s*{document}")
+  if not body then
+    return text
+  end
+  for _ = 1, 20 do
+    local changed = false
+    for _, d in ipairs(definitions(text:sub(1, body - 1))) do
+      if d.text and not d.text:find("#", 1, true) and not d.text:find("[^\\]%%") and not d.text:find("^%%") then
+        local out, pos = {}, 1
+        while true do
+          local a, b = text:find("\\" .. d.name .. "%f[^%a]", pos)
+          while a and a >= d.s and a <= d.e do -- (not in its definition)
+            a, b = text:find("\\" .. d.name .. "%f[^%a]", b + 1)
+          end
+          if not a then
+            break
+          end
+          local after = skip_after(text, b + 1)
+          local piece = text:sub(pos, a - 1) .. d.text
+          if piece:match("\\%a+$") and text:sub(after, after):match("%a") then -- (\R, then a word: not \Rword)
+            piece = piece .. " "
+          end
+          out[#out + 1], pos, changed = piece, after, true
+        end
+        if changed then
+          text = table.concat(out) .. text:sub(pos)
+          body = text:find("\\begin%s*{document}")
+          break -- (positions moved: the definitions again)
+        end
+      end
+    end
+    if not changed then
+      break
+    end
+  end
+  return text
+end
+
+-- The text without the definitions of its preamble that nothing uses (in the text or in another
+-- definition), again until none is left; and a \makeatletter...\makeatother they leave empty.
+function M.unused(text)
+  local body = text:find("\\begin%s*{document}")
+  if not body then
+    return text
+  end
+  local pre, rest = text:sub(1, body - 1), text:sub(body)
+  repeat
+    local gone = false
+    for _, d in ipairs(definitions(pre)) do
+      local others = pre:sub(1, d.s - 1) .. pre:sub(d.e + 1) .. rest
+      if not others:find(d.used) and not (d.also and others:find(d.also)) then
+        pre, gone = pre:sub(1, d.s - 1) .. pre:sub(d.e + 1), true
+        break
+      end
+    end
+  until not gone
+  pre = pre:gsub("\\makeatletter%s*\\makeatother[ \t]*\n?", "")
+  return pre .. rest
+end
+
 return M

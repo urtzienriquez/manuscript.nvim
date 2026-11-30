@@ -247,6 +247,27 @@ describe(":Manuscript merge", function()
     assert.same({}, issues)
   end)
 
+  it("edits a text the preamble defines (the metadata's \\paperacknowledgements) in its definition", function()
+    local source = SOURCE:gsub("\\begin{document}", "\\newcommand{\\paperacknowledgements}{We thank the field team for their help.}\n%0", 1)
+      .. "\n\\section*{Acknowledgements}\n\\paperacknowledgements\n"
+    local path = setup({
+      "# Introduction",
+      "",
+      "We studied *Vipera aspis* in the north of Iberia (Smith et al., 2020; Jones, 2019). Warming raised its water loss by 12 percent.",
+      "",
+      "A second paragraph, with **bold words** in it.",
+      "",
+      "# Acknowledgements",
+      "",
+      "We thank the field team for their help.",
+    }, source)
+    H.replace(5, "the field team", "the whole field team")
+    local out, notes, edits = run(path)
+    assert.truthy(out:find("\\newcommand{\\paperacknowledgements}{We thank the whole field team for their help.}", 1, true), out)
+    assert.truthy(out:find("\\section*{Acknowledgements}\n\\paperacknowledgements\n", 1, true)) -- (its use as it was)
+    assert.equals(1, #edits, vim.inspect(notes))
+  end)
+
   it("adds a new paragraph after the one before it, and says so", function()
     local path = setup()
     local r = H.row(3)
@@ -543,15 +564,15 @@ describe(":Manuscript merge", function()
   end)
 
   describe("the export it was made from", function()
-    -- (an export: its Word file named `file`, and the manifest's `files`, if any)
-    local function from_export(file, files)
+    -- (an export: its Word file named `file`)
+    local function from_export(file)
       project.memory = vim.fn.tempname() .. ".json" -- (not the other case's manuscript, the same text)
       local path = setup(nil, nil, true)
       local dir = vim.fs.dirname(path)
-      local export = dir .. "/export/2026-01-01"
-      vim.fn.mkdir(export .. "/.manuscript", "p")
+      local export = dir .. "/word/2026-01-01"
+      vim.fn.mkdir(export .. "/.sent", "p")
       vim.uv.fs_rename(dir .. "/main.sent.docx", export .. "/" .. file)
-      vim.fn.writefile({ vim.json.encode({ date = "2026-01-01T10:00:00", parts = { "main" }, files = files, root = "main.tex" }) }, export .. "/.manuscript/manifest.json")
+      vim.fn.writefile({ "x" }, export .. "/.sent/all.tex")
       H.replace(2, "north", "south") -- (edited and saved, as a collaborator's copy kept beside)
       H.save()
       assert(vim.uv.fs_copyfile(dir .. "/main.docx", dir .. "/collaborator.docx"))
@@ -560,18 +581,14 @@ describe(":Manuscript merge", function()
       vim.cmd.cd(dir)
       merge.run({})
       vim.cmd.cd(cwd)
-      assert.truthy(vim.fn.getqflist({ title = true }).title:find("as sent: export/2026-01-01/" .. file, 1, true))
+      assert.truthy(vim.fn.getqflist({ title = true }).title:find("as sent: word/2026-01-01/" .. file, 1, true))
       local texts = vim.tbl_map(function(w) return table.concat(api.nvim_buf_get_lines(api.nvim_win_get_buf(w), 0, -1, false), "\n") .. "\n" end, api.nvim_tabpage_list_wins(0))
       assert.truthy(vim.tbl_contains(texts, (SOURCE:gsub("north", "south"):gsub("second", "last"))))
       vim.cmd("tabonly!")
     end
 
     it("is the one :Manuscript export recorded (the one it was made from), rather than others", function()
-      from_export("main_2026-01-01.docx", { main = "main_2026-01-01.docx" })
-    end)
-
-    it("is found in an export made before its Word files had its date (main.docx)", function()
-      from_export("main.docx", nil)
+      from_export("main_2026-01-01.docx")
     end)
 
 
