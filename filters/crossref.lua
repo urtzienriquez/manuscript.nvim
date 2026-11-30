@@ -56,7 +56,8 @@ local function number_blocks(doc)
 		if n then
 			app, nfig, ntab = n, 0, 0
 			if lab ~= "" then numbers[lab] = n end
-			out:insert(PAGE_BREAK)
+			-- no break before the first block (standalone appendix)
+			if #out > 0 then out:insert(PAGE_BREAK) end
 		else
 			if blk.t == "Figure" or blk.t == "Table" then
 				out:insert(visit(blk))
@@ -66,6 +67,7 @@ local function number_blocks(doc)
 				if blk.t == "Div" and blk.identifier ~= "" and #blk.content == 1
 					and blk.content[1].t == "Table" and blk.content[1].identifier == "" then
 					blk.content[1].identifier = blk.identifier
+					blk.identifier = ""
 				end
 				out:insert(pandoc.walk_block(blk, { Figure = visit, Table = visit }))
 			end

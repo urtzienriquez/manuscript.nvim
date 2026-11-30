@@ -434,14 +434,12 @@ function M.run(args, on_done)
     local src = vim.fs.joinpath(folder, "latex")
     vim.fn.mkdir(src, "p")
     local ok, err = pcall(function()
-      require("manuscript.figures").update(project)
-
       -- 1. the main text (or the whole), built with the variant
       local several = #project.parts > 1 and settings.appendices ~= "inline"
       local main = several and (vim.iter(project.parts):find(function(p) return p.name == "main" end) or project.parts[1]) or nil
       if several then -- (the whole first, every time: what is submitted has today's numbers)
         job.range(0, 15)
-        build.make(project, { label = "the whole first (for the numbers of references)" })
+        build.make(project, { label = "the whole manuscript first, for references to other parts" })
       end
       job.range(15, 40)
       local target = main and main.name or project.name

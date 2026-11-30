@@ -13,7 +13,7 @@ local SUBCOMMANDS = {
   versions = function() require("manuscript.versions").show() end, -- the exports and submissions
   submit = function(args) require("manuscript.submit").run(args) end, -- [variant] [anonymous|named]: the files for a journal
   new = function(args) require("manuscript.new").run(args) end, -- [template] [folder]: a new manuscript
-  figure = function(args) require("manuscript.figure").run(args) end, -- [name]: a new figure, its R side and its LaTeX side
+  figure = function(args) require("manuscript.figure").run(args) end, -- new|insert [name]: a new figure (its R side, its LaTeX side); one put in the manuscript
   respond = function() require("manuscript.respond").run() end, -- the response to the reviewers: response.tex
   archive = function() require("manuscript.archive").run() end, -- the repository's code and data, zipped
 }
@@ -35,15 +35,16 @@ vim.api.nvim_create_user_command("Manuscript", function(o)
   SUBCOMMANDS[sub](vim.tbl_map(vim.fn.expand, args))
 end, {
   nargs = "*",
-  desc = "manuscript: build [part|all|watch] [variant] [name.pdf], clean [part|all], export, diff [part] [variant] [old] [new], merge [manuscript] [export.docx], submit [variant] [anonymous|named], new [template] [folder], figure [name], respond, archive, versions",
+  desc = "manuscript: build [part|all|watch] [variant] [name.pdf], clean [part|all], export, diff [part] [variant] [old] [new], merge [manuscript] [export.docx], submit [variant] [anonymous|named], new [template] [folder], figure new|insert [name], respond, archive, versions",
   complete = function(lead, cmdline)
     local words = vim.split(cmdline:sub(1, #cmdline - #lead), "%s+", { trimempty = true })
     if #words == 1 then
       return vim.tbl_filter(function(n) return vim.startswith(n, lead) end, NAMES)
     elseif words[2] == "merge" then
       return vim.fn.getcompletion(lead, "file")
-    elseif words[2] == "figure" then -- (the figures there are)
-      return #words == 2 and vim.tbl_filter(function(n) return vim.startswith(n, lead) end, require("manuscript.figure").names()) or {}
+    elseif words[2] == "figure" then -- (new or insert; then, to insert, the figures there are)
+      local names = #words == 2 and { "new", "insert" } or (#words == 3 and words[3] == "insert" and require("manuscript.figure").names()) or {}
+      return vim.tbl_filter(function(n) return vim.startswith(n, lead) end, names)
     elseif words[2] == "new" then -- (a template, then a folder)
       local names = #words == 2 and vim.tbl_keys(require("manuscript.new").templates()) or vim.fn.getcompletion(lead, "dir")
       table.sort(names)

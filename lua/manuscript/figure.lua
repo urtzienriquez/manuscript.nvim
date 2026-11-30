@@ -1,10 +1,11 @@
--- :Manuscript figure [name]: a new figure's two sides, from the project's root (the current
+-- :Manuscript figure new [name]: a new figure's two sides, from the project's root (the current
 -- folder): its R side, figures/1_base/<name>.R, which draws the panel <name>.pdf beside it
 -- (tikzDevice), and its LaTeX side, figures/2_final/<name>.tex, a standalone TikZ overlay on the
--- panel, which the manuscript includes and the plugin builds (figures.lua). The folders: the option
+-- panel, which the manuscript includes (built by hand: :Manuscript build). The folders: the option
 -- `figure` ({ base, final }, relative to the current folder), made when missing. Files are never
 -- overwritten. The two files come from templates/figure/ (script.R, final.tex); a figure/ folder
--- in your `templates` replaces either.
+-- in your `templates` replaces either. :Manuscript figure insert [name]: one there is, put below
+-- the cursor in a file of the manuscript.
 local M = {}
 
 local FILES = {
@@ -60,45 +61,43 @@ local function template(options, name)
   return require("manuscript").path("templates", "figure", name)
 end
 
--- Where the figure `name` goes, from the folder `cwd`: the manuscript there (its folder, or nil),
--- its options, and its files { base = <name>.R, final = <name>.tex }.
+-- Where the figure `name` goes, from the folder `cwd`: the options there (the manuscript's, in it
+-- or in one of its folders) and its files { base = <name>.R, final = <name>.tex }.
 local function place(name, cwd)
-  local mdir = manuscript_dir(cwd)
-  local options = require("manuscript").options(mdir or cwd)
+  local options = require("manuscript").options(manuscript_dir(cwd) or cwd)
   local paths = {}
   for _, f in ipairs(FILES) do
     paths[f.folder] = vim.fs.joinpath(vim.fs.normalize(vim.fs.joinpath(cwd, options.figure[f.folder])), name .. f.ext)
   end
-  return mdir, options, paths
+  return options, paths
 end
 
 local function valid(name)
   if not name or not name:match("^[%w_-]+$") then
-    return nil, ("a figure's name is letters, digits, - and _ (it is a file's name, which LaTeX reads): not %q"):format(name or "")
+    return nil, ("%q: use only letters, digits, - and _"):format(name or "")
   end
   return true
 end
 
 -- Makes the figure `name` from the folder `cwd` (the current one by default). Returns the files
--- made ({ script, final }), the line that includes it (from `mdir`, the manuscript's folder:
--- by default the one in `cwd` or in one of its folders, else `cwd`) and that folder; or nil and why not.
-function M.make(name, cwd, mdir)
+-- made ({ script, final }), or nil and why not.
+function M.make(name, cwd)
   cwd = vim.fs.normalize(cwd or vim.fn.getcwd())
   local ok, bad = valid(name)
   if not ok then
     return nil, bad
   end
-  local found, options, paths = place(name, cwd)
-  mdir = mdir or found
+  local options, paths = place(name, cwd)
   local exist = vim.tbl_filter(function(p) return vim.uv.fs_stat(p) ~= nil end, { paths.base, paths.final })
   if #exist > 0 then
-    return nil, ("%s already there: nothing written"):format(table.concat(vim.tbl_map(function(p)
+    return nil, ("%s already %s"):format(table.concat(vim.tbl_map(function(p)
       return M.relative(cwd, p)
-    end, exist), " and "))
+    end, exist), " and "), #exist > 1 and "exist" or "exists")
   end
   local panel = vim.fs.joinpath(vim.fs.dirname(paths.base), name .. ".pdf")
   local values = {
     name = name,
+    base = M.relative(cwd, vim.fs.dirname(paths.base)),
     script = M.relative(cwd, paths.base),
     final = M.relative(cwd, paths.final),
     panel = M.relative(cwd, panel),
@@ -120,14 +119,13 @@ function M.make(name, cwd, mdir)
     out:write(texts[f.folder])
     out:close()
   end
-  local include = ("\\includegraphics{%s}"):format(M.relative(mdir or cwd, (paths.final:gsub("%.tex$", ""))))
-  return { script = paths.base, final = paths.final }, include, mdir
+  return { script = paths.base, final = paths.final }
 end
 
 -- The figures there are, from `cwd`: the names of the documents in the `final` folder.
 function M.names(cwd)
   cwd = vim.fs.normalize(cwd or vim.fn.getcwd())
-  local _, _, paths = place("x", cwd)
+  local _, paths = place("x", cwd)
   local dir = vim.fs.dirname(paths.final)
   local out = {}
   for file, kind in vim.fs.dir(dir) do
@@ -150,7 +148,7 @@ function M.of_script(path, cwd)
   if not name then
     return nil
   end
-  local _, _, paths = place(name, cwd)
+  local _, paths = place(name, cwd)
   if vim.fs.dirname(paths.base) == vim.fs.dirname(path) and vim.uv.fs_stat(paths.final) then
     return { name = name, script = path, final = paths.final, root = cwd }
   end
@@ -209,56 +207,64 @@ function M.block(kind, path, name)
   }
 end
 
-function M.run(args)
-  local function go(name)
-    if not name or name == "" then
-      return
-    end
-    local cwd = vim.fs.normalize(vim.fn.getcwd())
-    local function say(m, level) vim.notify("[manuscript] Figure " .. name .. ": " .. m, level) end
-    local root = buffer_manuscript()
-    if root then -- (in the manuscript: made if it isn't there yet, and put where the cursor is)
-      local ok, bad = valid(name)
-      if not ok then
-        return say(bad, vim.log.levels.ERROR)
-      end
-      local kind = require("manuscript.project").kind(vim.api.nvim_buf_get_name(0))
-      local row = vim.api.nvim_win_get_cursor(0)[1]
-      if in_preamble(kind, row) then
-        return say(("the cursor is in the %s: put it where the figure goes"):format(kind == "rmd" and "YAML header" or "preamble"),
-          vim.log.levels.ERROR)
-      end
-      local mdir = vim.fs.dirname(root)
-      local _, _, paths = place(name, cwd)
-      local news = ""
-      if not vim.uv.fs_stat(paths.final) then
-        local made, why_not = M.make(name, cwd, mdir)
-        if not made then
-          return say(why_not, vim.log.levels.ERROR)
-        end
-        for _, file in ipairs({ made.script, made.final }) do
-          vim.bo[vim.fn.bufadd(file)].buflisted = true
-        end
-        news = ("made: %s (its panel, in R) and %s; "):format(M.relative(cwd, made.script), M.relative(cwd, made.final))
-      end
-      local lines = M.block(kind, M.relative(mdir, (paths.final:gsub("%.tex$", ""))), name)
-      vim.api.nvim_buf_set_lines(0, row, row, false, lines)
-      -- (the cursor in its caption, to write it)
-      local at = kind == "rmd" and { row + 1, #lines[1] - 2 } or { row + 4, #"  \\caption{" }
-      vim.api.nvim_win_set_cursor(0, at)
-      return say(news .. "put below the cursor")
-    end
-    local made, include = M.make(name, cwd)
-    if not made then
-      return say(include, vim.log.levels.ERROR)
-    end
-    vim.fn.setreg('"', include)
-    vim.bo[vim.fn.bufadd(made.final)].buflisted = true
-    vim.cmd.edit(vim.fn.fnameescape(made.script))
-    say(("%s (its panel, in R) and %s; %s to paste (\")"):format(M.relative(cwd, made.script), M.relative(cwd, made.final), include))
+local function say(m, level) vim.notify("[manuscript] " .. m, level) end
+
+-- :Manuscript figure new {name}: its two files made (from the current folder), its R script opened.
+local function new(name)
+  local made, why_not = M.make(name)
+  if not made then
+    return say(why_not, vim.log.levels.ERROR)
   end
-  if args[1] then
-    return go(args[1])
+  local cwd = vim.fs.normalize(vim.fn.getcwd())
+  vim.cmd.edit(vim.fn.fnameescape(made.script))
+  say(("Made %s and %s"):format(M.relative(cwd, made.script), M.relative(cwd, made.final)))
+end
+
+-- :Manuscript figure insert {name}: a figure there is, put below the cursor, in a file of the
+-- manuscript (its path from the manuscript's folder; the cursor in its caption).
+local function insert(name)
+  local root = buffer_manuscript()
+  if not root then
+    return say("Not in a file of a manuscript", vim.log.levels.ERROR)
+  end
+  local ok, bad = valid(name)
+  if not ok then
+    return say(bad, vim.log.levels.ERROR)
+  end
+  local cwd = vim.fs.normalize(vim.fn.getcwd())
+  local _, paths = place(name, cwd)
+  if not vim.uv.fs_stat(paths.final) then
+    return say(("No figure %s (%s): :Manuscript figure new %s makes it"):format(name, M.relative(cwd, paths.final), name),
+      vim.log.levels.ERROR)
+  end
+  local kind = require("manuscript.project").kind(vim.api.nvim_buf_get_name(0))
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  if in_preamble(kind, row) then
+    return say(("The cursor is in the %s"):format(kind == "rmd" and "YAML header" or "preamble"), vim.log.levels.ERROR)
+  end
+  local lines = M.block(kind, M.relative(vim.fs.dirname(root), (paths.final:gsub("%.tex$", ""))), name)
+  vim.api.nvim_buf_set_lines(0, row, row, false, lines)
+  -- (the cursor in its caption, to write it)
+  vim.api.nvim_win_set_cursor(0, kind == "rmd" and { row + 1, #lines[1] - 2 } or { row + 4, #"  \\caption{" })
+  say("Inserted " .. name .. " below the cursor")
+end
+
+-- :Manuscript figure new|insert [name] (the name asked for when it isn't given).
+function M.run(args)
+  local how = ({ new = new, insert = insert })[args[1] or ""]
+  if not how then
+    return say("Use :Manuscript figure new {name}, or insert {name}", vim.log.levels.ERROR)
+  end
+  if args[2] then
+    return how(args[2])
+  end
+  local function go(name)
+    if name and name ~= "" then
+      how(name)
+    end
+  end
+  if args[1] == "insert" then
+    return vim.ui.select(M.names(), { prompt = "Figure" }, go)
   end
   vim.ui.input({ prompt = "Figure's name: " }, go)
 end

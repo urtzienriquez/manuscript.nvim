@@ -5,8 +5,8 @@
 -- files stay there, so latexmk only reruns what it must: one LaTeX pass for a text edit.
 --
 -- An .Rmd is rendered into its .tex, then built by latexmk; a .tex root's part is a copy of the
--- root without the other parts, built in the cache. Standalone figures it includes are built first
--- (see figures.lua).
+-- root without the other parts, built in the cache. Its figures are only included: a figure is
+-- built by hand (:Manuscript build in its R script or its .tex), never by the manuscript's build.
 --
 -- A full build keeps the labels of the whole (knitrmini's snapshot, <root>-labels.aux; else the
 -- whole's .aux, see labels.lua), with which a part's references to the others get their numbers;
@@ -341,7 +341,7 @@ function compile(project, part, label, job_name, variant, inside)
       if line:match("pandoc") and line:match("%-%-to") then
         say("pandoc")
       elseif chunk then
-        say(("knitting (%s)"):format(chunk))
+        say("knitting " .. chunk)
       end
     end)
     if part then
@@ -352,7 +352,7 @@ function compile(project, part, label, job_name, variant, inside)
     knit.knit(project, target, part and part.file, tex, false, nil, function(line)
       local chunk = line:match("^%s*| (%S+)")
       if chunk and chunk ~= "inline" then
-        say(("knitting (%s)"):format(chunk))
+        say("knitting " .. chunk)
       end
     end)
     if part and how == "knitr" then -- (knitrmini and Knit.jl resolve them from the snapshot)
@@ -444,11 +444,6 @@ function M.run(args, on_done)
       file = figure.final
     end
     local project = project_.find(file)
-    local undrawn = project.kind == "tex" and require("manuscript.figures").undrawn({ tex = project.root })
-    if undrawn then -- (a figure built by itself, before its panel)
-      job.fail(("its panel, %s, isn't drawn yet: :Manuscript build in %s draws it"):format(
-        vim.fn.fnamemodify(undrawn.panel, ":~:."), vim.fn.fnamemodify(undrawn.script, ":~:.")))
-    end
     local variants = require("manuscript.variants")
     local variant
     args = vim.tbl_filter(function(arg)
@@ -486,15 +481,7 @@ function M.run(args, on_done)
       name = own
     end
     job.title("build " .. name)
-    require("manuscript.figures").update(project)
-    local whole_first = false -- (the whole built just now: its numbers are today's)
-    local ok, made = pcall(function()
-      if part and not M.has_labels(project, part) then
-        make(project, { label = "the whole first (for the numbers of references)" })
-        whole_first = true
-      end
-      return make(project, { part = part, job = name, variant = variant })
-    end)
+    local ok, made = pcall(make, project, { part = part, job = name, variant = variant })
     if not ok then -- (its copies, knitr's figures: not left over)
       knit.clean(project.dir)
       error(made, 0)
@@ -513,7 +500,7 @@ function M.run(args, on_done)
       opened[pdf] = true
       vim.schedule(function() vim.ui.open(pdf) end)
     end
-    if part and not whole_first and project.options.check_numbers ~= false then
+    if part and project.options.check_numbers ~= false then
       M.check_numbers(project, part, name, variant, pdf)
     end
   end, function(ok)
@@ -530,39 +517,41 @@ function M.run(args, on_done)
   end, "build")
 end
 
--- After a part's build, with the PDF there already: the numbers of its references to the other
--- parts, checked. The whole is built again (what no file's date can tell: a counter running on
--- from this part into the next, a chunk making one more table now that the data changed, the pages
--- of \pageref), and if the labels it can point to changed, the part is built once more (the
--- viewer reloads it). Not for a part that refers to nothing outside itself; given up, between its
--- steps, when another build is asked for (which checks them in its turn).
+-- After a part's build, its PDF there already: its references to the other parts (their numbers,
+-- from the whole's last build), checked. Only the whole tells them (no file's date does: a counter
+-- running on from this part into the next, a chunk making one more table now that the data
+-- changed, the pages of \pageref), so it is built again; if a label the part refers to changed,
+-- the part is built once more (the viewer reloads it). Not for a part that refers to nothing
+-- outside itself; given up, between its steps, when another build is asked for (which checks them
+-- in its turn). A whole that doesn't build without errors can't tell: that is said.
 function M.check_numbers(project, part, name, variant, pdf)
   local labels = require("manuscript.labels")
   local texts = {}
   for f in pairs(M.own_files(project, part)) do
-    texts[#texts + 1] = project_.read(f) or ""
+    local text = project_.read(f) or ""
+    texts[#texts + 1] = project_.kind(f) == "rmd" and { markdown = text } or text
   end
-  local outside, pages = labels.refers_outside(texts)
-  if not outside or again then
+  local refs, pages = labels.refers_outside(texts)
+  if #refs == 0 or again then
     return
   end
+  local ready = vim.fn.fnamemodify(pdf, ":~:.") .. " ready"
   local snapshot = labels.snapshot(project)
   local before = labels.read(snapshot)
-  job.say(vim.fn.fnamemodify(pdf, ":~:.") .. " ready; checking the numbers of its references")
-  local ok = pcall(make, project, { label = vim.fn.fnamemodify(pdf, ":t") .. " ready; checking the numbers of its references" })
+  local ok, whole = pcall(make, project, { label = ready .. ", checking references" })
   knit.clean(project.dir)
-  if not ok or again then
-    return job.say(vim.fn.fnamemodify(pdf, ":~:.") .. " ready")
+  if again then
+    return job.say(ready)
+  elseif not ok or #M.errors(whole.log, whole.tex) > 0 then
+    return job.say(ready .. ", references not checked: the whole manuscript doesn't build (:Manuscript build all)")
+  elseif not labels.changed(before, labels.read(snapshot), refs, pages) then
+    return job.say(ready .. ", references checked")
   end
-  local own = labels.read(vim.fs.joinpath(project.dir, ".build", part.name, name .. ".aux"))
-  if not labels.changed(before, labels.read(snapshot), own, pages) then
-    return job.say(vim.fn.fnamemodify(pdf, ":~:.") .. " ready (numbers checked)")
-  end
-  local made = make(project, { part = part, job = name, variant = variant, label = "the numbers of its references changed" })
+  local made = make(project, { part = part, job = name, variant = variant, label = ready .. ", updating references" })
   local found = M.in_sources(M.errors(made.log, made.tex), project)
   knit.clean(project.dir)
   M.show(found, "manuscript build: " .. name)
-  job.say(vim.fn.fnamemodify(pdf, ":~:.") .. " built again: the numbers of its references had changed")
+  job.say(ready .. ", references updated")
 end
 
 -- :Manuscript build watch: build when a file of the manuscript is written (again: off).
@@ -716,8 +705,7 @@ function M.clean(args, quiet)
     end
   end
   if not args[1] or args[1] == "all" then
-    remove(whole .. "-labels.aux") -- (the next part's build makes the whole first)
-    vim.list_extend(cleaned, require("manuscript.figures").clean(project))
+    remove(whole .. "-labels.aux") -- (the next part's build checks its references against a new one)
   end
   if not quiet then
     vim.notify("[manuscript] " .. (#cleaned > 0 and "Cleaned: " .. table.concat(cleaned, ", ") or "Nothing to clean"))

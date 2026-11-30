@@ -75,9 +75,11 @@ local function absolute_pictures(text, dir)
 end
 
 -- The finishing touches to a Word file pandoc wrote:
--- - the author block (the first two paragraphs with superscripts: the authors, then their
---   affiliations): centred, then left-aligned, as toword did (which also gave the paragraphs after
---   them an empty alignment: not here, Word's files don't allow that);
+-- - the author block (the first two paragraphs with superscripts between the title and the first
+--   heading: the authors, then their affiliations): centred, then left-aligned, as toword did (which
+--   also gave the paragraphs after them an empty alignment: not here, Word's files don't allow
+--   that). Only in a part that starts with a title: an appendix has no author block, and its first
+--   superscripts are units in its text and tables;
 -- - the pictures' descriptions, where pandoc writes the path of their file: only its name (your
 --   folders aren't for the people you send it to).
 function M.finish(docx)
@@ -91,13 +93,35 @@ function M.finish(docx)
       changed = true
     end
   end
+  local function style(p)
+    local ppr = xml.child(p, "w:pPr")
+    local s = ppr and xml.child(ppr, "w:pStyle")
+    return s and xml.attr(s, "w:val") or ""
+  end
+  local body = xml.find(root, "w:body")
+  local blocks = vim.tbl_filter(function(c) return c.tag ~= nil end, body and body.children or {})
+  local aligns = (blocks[1] and blocks[1].tag == "w:p" and style(blocks[1]) == "Title") and { "center", "left" } or {}
   local n = 0
-  for _, p in ipairs(xml.collect(root, { ["w:p"] = true })) do
-    if n < 2 and xml.find(p, "w:vertAlign") then
+  for i = 2, #blocks do
+    local p = blocks[i]
+    if #aligns == 0 or p.tag ~= "w:p" or style(p):find("^Heading") then
+      break
+    end
+    if xml.find(p, "w:vertAlign") then
       n = n + 1
       local ppr = xml.child(p, "w:pPr") or xml.append(p, xml.elem("w:pPr"), 1)
-      local jc = xml.child(ppr, "w:jc") or xml.append(ppr, xml.elem("w:jc"))
-      xml.set_attr(jc, "w:val", n == 1 and "center" or "left")
+      local jc = xml.child(ppr, "w:jc")
+      if not jc then -- (before rPr and sectPr: Word wants the properties in their order)
+        local at
+        for j, c in ipairs(ppr.children) do
+          if c.tag == "w:rPr" or c.tag == "w:sectPr" or c.tag == "w:pPrChange" then
+            at = j
+            break
+          end
+        end
+        jc = xml.append(ppr, xml.elem("w:jc"), at)
+      end
+      xml.set_attr(jc, "w:val", table.remove(aligns, 1))
     end
   end
   if n > 0 or changed then
@@ -160,7 +184,6 @@ function M.run(on_done)
   job.task(function()
     local project = project_.find()
     job.need("pandoc", "to make Word files")
-    require("manuscript.figures").update(project)
     local cache = M.cache(project, "export")
     local texs = require("manuscript.knit").parts(project, cache)
     local folder = M.new_folder(project)

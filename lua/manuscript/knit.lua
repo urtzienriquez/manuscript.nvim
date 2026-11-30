@@ -124,12 +124,12 @@ function M.clean(dir)
 end
 
 -- The LaTeX engine of a manuscript: an .Rmd's (latex_engine: in its YAML header); a standalone
--- figure's, built by itself, as the manuscript's build makes it (figures.engine); else the option.
+-- figure's: pdfLaTeX, or LuaLaTeX if it loads fontspec; else the option.
 function M.engine(project)
   if project.kind == "tex" then
-    local text = project_.read(project.root) or ""
+    local text = (project_.read(project.root) or ""):gsub("%%[^\n]*", "")
     if text:find("\\documentclass%s*%b[]%s*{standalone}") or text:find("\\documentclass%s*{standalone}") then
-      return require("manuscript.figures").engine({ tex = project.root }, project)
+      return text:find("fontspec") and "lualatex" or "pdflatex"
     end
   end
   if project.kind == "rmd" then

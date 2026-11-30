@@ -13,16 +13,16 @@ From the first line to the publication, the same few commands for all four kinds
 
 - `:Manuscript new` — a new manuscript from a template (one per kind, or your own): a main text and
   an appendix, a title page, a cover letter, and the switches for anonymous and review versions.
-- `:Manuscript figure map` — a new figure's two sides, in their folders (made if missing):
+- `:Manuscript figure new map` — a new figure's two sides, in their folders (made if missing):
   `figures/1_base/map.R` draws the panel with tikzDevice (in the paper's fonts), and
-  `figures/2_final/map.tex` is a TikZ overlay on it for labels and arrows. In the manuscript, the
-  figure is also put at the cursor (path, caption, label). `:Manuscript build` in the R script draws
-  the panel and builds the figure; the manuscript's build rebuilds it when R redraws the panel.
+  `figures/2_final/map.tex` is a TikZ overlay on it for labels and arrows. `:Manuscript figure
+  insert map`, in the manuscript, puts it at the cursor (path, caption, label). `:Manuscript build`
+  in the R script draws the panel and builds the figure. Figures are built by hand only: the
+  manuscript's build includes them as they are.
 - `:Manuscript build` — while you write: the PDF of the part you're in (or of the whole), in the
   background, rebuilt incrementally (a text edit: a few seconds). Errors in the quickfix list, at
-  their line in your sources. `:Manuscript build watch` builds on each write. Standalone LaTeX
-  figures (TikZ) it includes are built too, when they changed. Only the PDF goes beside your
-  sources: the rest is in `.build/`.
+  their line in your sources. `:Manuscript build watch` builds on each write. Only the PDF goes
+  beside your sources: the rest is in `.build/`.
 - Variants — `:Manuscript build anon` (or `review`, `draft`, or a journal's, defined in a few lines)
   builds the same sources with LaTeX switches on: `\ifanonymous`, `\iflinenumbers`... into
   `main-anon.pdf`, beside the usual one.
@@ -81,7 +81,6 @@ require("manuscript").setup({
   csl = nil, -- a .csl in the manuscript's folder, or the bundled one
   move_figures = false, -- figures at the end of each Word file
   move_tables = false,
-  figures = true, -- build the standalone LaTeX figures it includes (fig1.tex -> fig1.pdf)
 })
 ```
 

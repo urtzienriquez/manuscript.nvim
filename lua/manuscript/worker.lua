@@ -114,7 +114,7 @@ function M.knit(project, input, output, compile, engine, on_line, lang)
   local co = coroutine.running()
   send(w, {
     line = table.concat({ "knit", input, output, compile and "1" or "0", engine or "" }, "\t") .. "\n",
-    on_line = on_line,
+    on_line = on_line and job.bind(on_line), -- (its progress: the task's message)
     done = function(status, message) coroutine.resume(co, status, message) end,
   })
   local status, message = coroutine.yield()

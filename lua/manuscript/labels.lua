@@ -81,16 +81,23 @@ function M.write_snapshot(project, aux)
   end
 end
 
--- What a part refers to outside itself, in its sources (`texts`, comments out): whether it does
--- (a \ref, \eqref... to a label it doesn't define: \label{}, or a chunk's fig:/tab:<label>), and
--- whether by page (\pageref).
+-- What a part refers to outside itself, in its sources (`texts`, comments out): the labels (of a
+-- \ref, \eqref..., or R Markdown's \@ref(), it doesn't define: \label{}, a heading's {#label}, or a
+-- chunk's fig:/tab:<label>), and whether by page (\pageref). A text is LaTeX's, or { markdown = text }
+-- (an .Rmd's: its comments are <!-- -->; % is a percent sign).
 function M.refers_outside(texts)
   local strip = require("manuscript.latex").strip_comments
   local defined, refs, pages = {}, {}, false
   for _, text in ipairs(texts) do
-    text = strip(text)
+    text = type(text) == "table" and text.markdown:gsub("<!%-%-.-%-%->", "") or strip(text)
     for label in text:gmatch("\\label%s*{([^}]+)}") do
       defined[label] = true
+    end
+    for label in text:gmatch("{#([^}%s]+)") do -- (R Markdown: # Heading {#sec:x})
+      defined[label] = true
+    end
+    for label in text:gmatch("\\@ref%(([^)]+)%)") do
+      refs[#refs + 1] = label
     end
     for chunk in text:gmatch("<<%s*([^,>=%s]+)") do -- (a chunk's figure and table: fig:<label>, tab:<label>)
       defined["fig:" .. chunk], defined["tab:" .. chunk] = true, true
@@ -107,23 +114,15 @@ function M.refers_outside(texts)
       end
     end
   end
-  local outside = vim.tbl_filter(function(l) return not defined[l] end, refs)
-  return #outside > 0, pages
+  return vim.tbl_filter(function(l) return not defined[l] end, refs), pages
 end
 
--- Whether the labels a part's references can point to (`before` and `after`: M.read's, of the
--- whole; `own`: those the part defines) changed: their numbers, or (pages) their pages.
-function M.changed(before, after, own, pages)
-  for label, a in pairs(after) do
-    if not own[label] then
-      local b = before[label]
-      if not b or b.num ~= a.num or (pages and b.page ~= a.page) then
-        return true
-      end
-    end
-  end
-  for label in pairs(before) do
-    if not own[label] and not after[label] then
+-- Whether the labels a part refers to outside itself (`refs`) changed between two builds of the
+-- whole (`before` and `after`: M.read's): their numbers, or (pages) their pages.
+function M.changed(before, after, refs, pages)
+  for _, label in ipairs(refs) do
+    local b, a = before[label], after[label]
+    if (b and b.num) ~= (a and a.num) or (pages and (b and b.page) ~= (a and a.page)) then
       return true
     end
   end
