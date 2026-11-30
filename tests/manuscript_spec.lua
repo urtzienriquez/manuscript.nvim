@@ -424,6 +424,26 @@ describe("the tracked-changes PDF", function()
     return job.has("latexdiff") and job.has("latexmk") and job.has("pdflatex")
   end
 
+  it("marks a change of the metadata (a text the preamble defines, in a file it \\input{}s) where it is printed", function()
+    if not ready() or not job.has("pandoc") then
+      return pending("needs latexdiff, latexmk, pdflatex and pandoc")
+    end
+    local path = tex_project()
+    local dir = vim.fs.dirname(path)
+    write(dir .. "/.manuscript.lua", 'return { latex = "pdflatex" }')
+    write(dir .. "/meta.tex", "\\newcommand{\\paperkeywords}{lizards; temperature}\n")
+    write(path, TEX:gsub("\\begin{document}", "\\input{meta}\n%0\nKeywords: \\paperkeywords\n", 1))
+    vim.cmd.edit(path)
+    assert.is_true(run(export), why())
+    local s = require("manuscript.snapshot").list(project_.find(path))[1]
+    assert.truthy(read(s.dir .. "/.sent/all.tex"):find("{lizards; temperature}", 1, true)) -- (what it \\input{} then, kept)
+    write(dir .. "/meta.tex", "\\newcommand{\\paperkeywords}{lizards; temperature; ectotherms}\n")
+    messages = {}
+    assert.is_true(run(function(done) require("manuscript.diff").run({}, done) end), why())
+    local tex = read(dir .. "/.build/diff/" .. os.date("%Y-%m-%d") .. "-vs-now.tex")
+    assert.truthy(tex:find("DIFadd{[;%s]*ectotherms"), tex:match("Keywords:[^\n]*")) -- (marked as added)
+  end)
+
   it("compares a git revision, an export, or a file with the manuscript now", function()
     if not ready() or not job.has("pandoc") then
       return pending("needs latexdiff, latexmk, pdflatex and pandoc")

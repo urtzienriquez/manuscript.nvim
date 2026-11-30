@@ -13,6 +13,7 @@ local project_ = require("manuscript.project")
 local snapshot = require("manuscript.snapshot")
 local bib = require("manuscript.bib")
 local knit = require("manuscript.knit")
+local latex = require("manuscript.latex")
 local M = {}
 
 local function read(path)
@@ -225,9 +226,10 @@ function M.run(args, on_done)
     local new = M.version(project, specs[2] or ".", cache, "new", part)
     renames = vim.tbl_extend("keep", renames, bib.renames(bib.parse(old.bibs), bib.parse(new.bibs)))
     local a, b = vim.fs.joinpath(cache, "a.tex"), vim.fs.joinpath(cache, "b.tex")
-    -- (flattened: an export made before they were kept so may \input{} files)
-    write(a, M.citations(project_.flatten(read(old.tex), project.dir), renames))
-    write(b, M.citations(project_.flatten(read(new.tex), project.dir), {}))
+    -- (flattened: an export made before they were kept so may \input{} files; the commands for text
+    -- replaced by it, so that a change of the metadata's \paperkeywords shows where it is printed)
+    write(a, M.citations(latex.expand(project_.flatten(read(old.tex), project.dir)), renames))
+    write(b, M.citations(latex.expand(project_.flatten(read(new.tex), project.dir)), {}))
     job.say(("(3/4) comparing %s and %s"):format(old.label, new.label), 50)
     local r = job.run({ "latexdiff", "--math-markup=whole", "a.tex", "b.tex" }, { cwd = cache })
     if r.code ~= 0 then
