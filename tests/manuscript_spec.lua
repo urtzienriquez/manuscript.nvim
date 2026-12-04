@@ -264,7 +264,7 @@ describe("the citations of a version", function()
 end)
 
 describe("an export", function()
-  it("is a Word file per part in word/<date>/, what it was made from kept in .sent/, nothing left in the folder", function()
+  it("is a Word file per part in output/word/<date>/, what it was made from kept in .sent/, nothing left in the folder", function()
     if not job.has("pandoc") then
       return pending("needs pandoc")
     end
@@ -281,7 +281,7 @@ describe("an export", function()
     assert.same({ "all.tex", "paper.tex", "references.bib" }, vim.fn.sort(vim.fn.readdir(folder .. "/.sent")))
     assert.truthy(read(folder .. "/.sent/references.bib"):find("smith", 1, true))
     assert.same({ ".sent", "paper_" .. vim.fs.basename(folder) .. ".docx" }, vim.fn.sort(vim.fn.readdir(folder)))
-    assert.equals("*\n", read(dir .. "/word/.gitignore"))
+    assert.equals("*\n", read(dir .. "/output/.gitignore"))
     assert.same({}, vim.tbl_filter(function(n) return n:match("^_manuscript") end, vim.fn.readdir(dir)))
     -- in the Word file: the text, citations as written by citeproc, no path of yours
     local zip = require("neoffice.zip")
@@ -293,7 +293,7 @@ describe("an export", function()
     assert.equals(project_.find(path).root, project_.known()[1]) -- (remembered, for :Manuscript merge)
     -- another export that day: a folder of its own
     assert.is_true(run(export))
-    assert.truthy(vim.uv.fs_stat(dir .. "/word/" .. os.date("%Y-%m-%d") .. "-2/paper_" .. os.date("%Y-%m-%d") .. "-2.docx"))
+    assert.truthy(vim.uv.fs_stat(dir .. "/output/word/" .. os.date("%Y-%m-%d") .. "-2/paper_" .. os.date("%Y-%m-%d") .. "-2.docx"))
     assert.equals(os.date("%Y-%m-%d") .. "-2", require("manuscript.snapshot").list(project_.find(path))[1].name) -- (the last first)
   end)
 
@@ -458,7 +458,7 @@ describe("the tracked-changes PDF", function()
     local function check(args, name)
       messages = {}
       assert.is_true(run(function(done) require("manuscript.diff").run(args, done) end), why())
-      local pdf = dir .. "/diffs/" .. name .. ".pdf"
+      local pdf = dir .. "/output/diffs/" .. name .. ".pdf"
       assert.truthy(vim.uv.fs_stat(pdf), name .. ": " .. table.concat(vim.tbl_map(tostring, messages), "\n"))
       local tex = read(dir .. "/.build/diff/" .. name .. ".tex")
       assert.truthy(tex:find("\\DIFadd{rewritten}", 1, true) or tex:find("DIFadd{rewritten", 1, true))
@@ -474,7 +474,7 @@ describe("the tracked-changes PDF", function()
     -- again: its PDF not built anew (its LaTeX files kept, out of the folder), nor opened again
     local opened = {}
     vim.ui.open = function(p) opened[#opened + 1] = p end
-    local pdf = dir .. "/diffs/old-vs-now.pdf"
+    local pdf = dir .. "/output/diffs/old-vs-now.pdf"
     local kept = dir .. "/.build/diff"
     assert.truthy(vim.uv.fs_stat(kept .. "/old-vs-now.aux"))
     -- (once more first: latexmk may run LaTeX again when its last run and a file it read share a
@@ -608,7 +608,7 @@ describe("the tracked-changes PDF of a part", function()
     local function check(args, pdf, changed, unchanged)
       messages = {}
       assert.is_true(run(function(done) require("manuscript.diff").run(args, done) end), table.concat(vim.tbl_map(tostring, messages), "\n"))
-      assert.truthy(vim.uv.fs_stat(dir .. "/diffs/" .. pdf .. ".pdf"), pdf)
+      assert.truthy(vim.uv.fs_stat(dir .. "/output/diffs/" .. pdf .. ".pdf"), pdf)
       local tex = read(dir .. "/.build/diff/" .. pdf .. ".tex")
       assert.truthy(tex:find(changed, 1, true), changed)
       assert.falsy(tex:find(unchanged, 1, true), unchanged)
@@ -1168,7 +1168,7 @@ describe("a submission", function()
     vim.cmd.edit(dir .. "/paper.tex")
     vim.fn.setqflist({}, " ", { title = "none", items = {} })
     assert.is_true(go({ "anon" }), why())
-    local folder = dir .. "/submissions/anon-" .. os.date("%Y-%m-%d")
+    local folder = dir .. "/output/submissions/anon-" .. os.date("%Y-%m-%d")
     local src = read(folder .. "/latex/main.tex")
     assert.falsy(src:find("Lopezgarcia", 1, true), src)
     assert.falsy(src:find("ana.lopez", 1, true))
@@ -1200,7 +1200,7 @@ describe("a submission", function()
     -- a resubmission: the tracked changes since the last one, in it
     write(dir .. "/paper.tex", read(dir .. "/paper.tex"):gsub("and \\textcite", "and the revised \\textcite"))
     assert.is_true(go({ "anon" }), why())
-    local again = dir .. "/submissions/anon-" .. os.date("%Y-%m-%d") .. "-2"
+    local again = dir .. "/output/submissions/anon-" .. os.date("%Y-%m-%d") .. "-2"
     local changes = text_of(again .. "/changes_since_anon-" .. os.date("%Y-%m-%d") .. ".pdf")
     assert.truthy(changes:find("revised", 1, true), changes)
     assert.falsy(changes:find("Lopezgarcia", 1, true)) -- (anonymous too)
@@ -1224,7 +1224,7 @@ describe("a submission", function()
     assert.truthy(vim.iter(items):any(function(i) return i.text:find("in the source", 1, true) end))
     assert.truthy(vim.iter(items):any(function(i) return i.text:find("main.pdf, its text", 1, true) end))
     assert.is_true(go({ "named" }), why())
-    local src = read(dir .. "/submissions/manuscript-named-" .. os.date("%Y-%m-%d") .. "/latex/main.tex")
+    local src = read(dir .. "/output/submissions/manuscript-named-" .. os.date("%Y-%m-%d") .. "/latex/main.tex")
     assert.truthy(src:find("\\author{Ana Lopezgarcia", 1, true))
     assert.truthy(src:find("We thank the Lopezgarcia lab.", 1, true))
   end)
@@ -1237,7 +1237,7 @@ describe("a submission", function()
     write(dir .. "/.manuscript.lua", 'return { latex = "pdflatex", variants = { em = { submit = { flat = true, name = "paper" } } } }')
     vim.cmd.edit(dir .. "/paper.tex")
     assert.is_true(go({ "em" }), why())
-    local folder = dir .. "/submissions/em-" .. os.date("%Y-%m-%d")
+    local folder = dir .. "/output/submissions/em-" .. os.date("%Y-%m-%d")
     local src = read(folder .. "/latex/paper.tex")
     assert.truthy(src:find("{fig1.pdf}", 1, true), src)
     assert.truthy(src:find("{p_#1}", 1, true))
@@ -1328,7 +1328,7 @@ describe("a new manuscript", function()
     end
     -- an anonymous submission: its LaTeX with the metadata as plain text, the statements on its title page only
     assert.is_true(run(function(done) require("manuscript.submit").run({ "anon" }, done) end), why())
-    local folder = dir .. "/submissions/anon-" .. os.date("%Y-%m-%d")
+    local folder = dir .. "/output/submissions/anon-" .. os.date("%Y-%m-%d")
     local src = read(folder .. "/latex/main.tex")
     assert.truthy(src:find("Running title:} Warm lizards", 1, true), src)
     assert.truthy(src:find("Keywords:} lizards; temperature", 1, true))
@@ -1337,7 +1337,7 @@ describe("a new manuscript", function()
     assert.truthy(at(title_page, "Running title: Warm lizards") and at(title_page, "We thank Ana Helper.") and at(title_page, "First Author"))
     -- a named one: the statements in its LaTeX, as text
     assert.is_true(run(function(done) require("manuscript.submit").run({ "named" }, done) end), why())
-    src = read(dir .. "/submissions/manuscript-named-" .. os.date("%Y-%m-%d") .. "/latex/main.tex")
+    src = read(dir .. "/output/submissions/manuscript-named-" .. os.date("%Y-%m-%d") .. "/latex/main.tex")
     assert.truthy(src:find("Acknowledgements}\nWe thank Ana Helper.", 1, true), src)
     assert.falsy(src:find("\\paper", 1, true), src)
     -- the Word file of the main text: the same, in the usual order
@@ -1651,7 +1651,7 @@ describe("an archive", function()
     write(top .. "/manuscript/.manuscript.lua", 'return { archive = { include = { "results/*.rds" } } }')
     vim.cmd.edit(top .. "/manuscript/paper.tex")
     assert.is_true(run(function(done) archive.run({}, done) end), why())
-    local zip = top .. "/manuscript/submissions/" .. vim.fs.basename(top) .. "-" .. os.date("%Y-%m-%d") .. ".zip"
+    local zip = top .. "/manuscript/output/" .. vim.fs.basename(top) .. "-" .. os.date("%Y-%m-%d") .. ".zip"
     local listed = vim.system({ "unzip", "-Z1", zip }, { text = true }):wait().stdout
     assert.truthy(listed:find("results/fit.rds", 1, true), listed)
     assert.truthy(listed:find("R/analysis.R", 1, true))

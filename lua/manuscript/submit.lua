@@ -1,4 +1,4 @@
--- :Manuscript submit [variant] [anonymous|named]: what a journal asks for, in submissions/<variant>-<date>/
+-- :Manuscript submit [variant] [anonymous|named]: what a journal asks for, in output/submissions/<variant>-<date>/
 --
 --   main.pdf                   the main text, built with the variant's switches (`name`: main)
 --   Appendix_S1.pdf, ...       each part after it (or none: appendices = "inline")
@@ -424,7 +424,7 @@ function M.run(args, on_done)
       job.need("Rscript", "to knit " .. vim.fs.basename(project.root))
     end
 
-    -- the folder: submissions/<variant>-<date>/
+    -- the folder: output/submissions/<variant>-<date>/
     local folder = require("manuscript.snapshot").new_folder(project, "submission", (name or "manuscript") .. "-" .. os.date("%Y-%m-%d"))
     local src = vim.fs.joinpath(folder, "latex")
     vim.fn.mkdir(src, "p")
@@ -565,7 +565,7 @@ function M.run(args, on_done)
         local known = require("manuscript").options(project.dir)
         local v = (vim.tbl_extend("force", variants.BUILTIN, known.variants or {}))[name] and name or (anonymous and "anon" or nil)
         local title = (last.name .. "-vs-now" .. (v and "-" .. v or "")):gsub("[^%w._-]", "_")
-        after = { args = { "@" .. last.name, v }, pdf = vim.fs.joinpath(project.dir, "diffs", title .. ".pdf"),
+        after = { args = { "@" .. last.name, v }, pdf = vim.fs.joinpath(require("manuscript.snapshot").folder(project, "diffs"), title .. ".pdf"),
           to = vim.fs.joinpath(folder, "changes_since_" .. last.name .. ".pdf") }
       end
       job.range(88, 100)

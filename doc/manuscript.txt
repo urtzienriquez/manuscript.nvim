@@ -29,13 +29,15 @@ the same way, with the same commands:
 
 It defines one command, |:Manuscript|, and no keymaps (see
 |manuscript-keymaps|). Nothing is written in your manuscript's folder but
-the PDFs you build, and these folders, which keep themselves out of git:
+the PDFs you build, and two folders, which keep themselves out of git:
 
-  .build/                 the builds' files (LaTeX's, knitr's cache)
-  word/<date>/            each export: a Word file per part
-  submissions/<variant>-<date>/
+  .build/                 the builds' files (LaTeX's, knitr's cache): delete
+                          it any time, the next build makes it again
+  output/                 what it makes for others, which it keeps:
+    word/<date>/          each export: a Word file per part
+    submissions/<variant>-<date>/
                           each submission: what the journal gets
-  diffs/                  the PDFs of changes between versions
+    diffs/                the PDFs of changes between versions
 
 Each export and submission also keeps, hidden in `.sent/`, the LaTeX it was
 made from and its .bib: what |:Manuscript| diff compares with.
@@ -181,7 +183,7 @@ figure (|manuscript-figure|).
 EXPORT                                                     *manuscript-export*
 
 :Manuscript export makes a Word file of each part in a new folder of the
-manuscript's: `word/<date>/` (`<date>-2`, ... for another one that day).
+manuscript's: `output/word/<date>/` (`<date>-2`, ... for another one that day).
 Each file is named after its part and the folder, `main_2026-11-25.docx`, so
 the versions you send don't overwrite each other at your collaborators'.
 For an .Rnw root, each part is knitted as you would by hand: a copy of the
@@ -313,8 +315,8 @@ DIFF                                                         *manuscript-diff*
 
 :Manuscript diff [{part}] [{variant}] [{old}] [{new}] [{oldkey}={newkey} ...]
 makes a PDF with the changes between two versions of the manuscript, marked
-as tracked changes (latexdiff), in `diffs/<old>-vs-<new>.pdf`, and opens it
-(the first time: then your PDF viewer reloads it). Its LaTeX files are kept
+as tracked changes (latexdiff), in `output/diffs/<old>-vs-<new>.pdf`, and
+opens it (the first time: then your PDF viewer reloads it). Its LaTeX files are kept
 in .build/diff/, so making the same diff again runs LaTeX only as much as
 needed. With a variant, it is built with its switches (an anonymous diff for
 a double-blind resubmission). A version is:
@@ -330,7 +332,7 @@ a double-blind resubmission). A version is:
   .                      the manuscript now (the default {new})
 
 With a part's name (main, appendix1...), only that part is compared:
-`:Manuscript diff main` gives `diffs/main-<export>-vs-now.pdf`, the changes to
+`:Manuscript diff main` gives `output/diffs/main-<export>-vs-now.pdf`, the changes to
 the main text since what you sent; `:Manuscript diff appendix1 HEAD~2` those
 to the appendix since a revision. An export kept each part's LaTeX; the
 manuscript now and a git revision are knitted with only that part (as a
@@ -391,7 +393,7 @@ take a variant too.
 SUBMIT                                                     *manuscript-submit*
 
 :Manuscript submit [{variant}] [anonymous|named] makes what a journal asks
-for, in a new folder submissions/<variant>-<date>/:
+for, in a new folder output/submissions/<variant>-<date>/:
 
   main.pdf                the main text (the part "main", or the first),
                           built with the variant's switches
@@ -479,7 +481,7 @@ revised manuscript (from its last build of the whole, .build/<root>/; xr).
 ARCHIVE                                                   *manuscript-archive*
 
 :Manuscript archive puts the code and data of the manuscript's repository in
-one zip, for Zenodo or Dryad: submissions/<repository>-<date>.zip. Its files
+one zip, for Zenodo or Dryad: output/<repository>-<date>.zip. Its files
 are those git tracks, as they are now (it says so when some changed since
 the last commit), with those of `archive.include` (results kept out of git)
 and without those of `archive.exclude`: globs relative to the repository,
@@ -587,7 +589,7 @@ COMMANDS                                                         *:Manuscript*
 :Manuscript build [{part}|all] [{variant}] [{name}.pdf]
                                 The PDF of the current part, a part, or the
                                 whole (|manuscript-build|).
-:Manuscript export              Word files of the manuscript in word/<date>/
+:Manuscript export              Word files in output/word/<date>/
                                 (|manuscript-export|).
 :Manuscript merge [{manuscript}] [{export}]
                                 In a document: its edits into the sources, in

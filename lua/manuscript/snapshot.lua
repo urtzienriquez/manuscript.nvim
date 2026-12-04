@@ -1,4 +1,4 @@
--- What was sent: each export (word/<date>/) and submission (submissions/<variant>-<date>/) keeps, in
+-- What was sent: each export (output/word/<date>/) and submission (output/submissions/<variant>-<date>/) keeps, in
 -- .sent/, the LaTeX it was made from (all.tex: the whole; <part>.tex) and the .bib it cited
 -- (references.bib): what diff compares with. Its folder says the rest (when, which journal).
 local project_ = require("manuscript.project")
@@ -6,18 +6,19 @@ local M = {}
 
 M.FOLDERS = { word = "word", submission = "submissions" }
 
--- A folder of the manuscript's for what it makes (word/, submissions/, diffs/), with a .gitignore:
--- outputs stay out of git.
+-- A folder in the manuscript's output/, for what it makes (word/, submissions/, diffs/; nil: output/
+-- itself). output/ has a .gitignore of its own: it stays out of git.
 function M.folder(project, name)
-  local base = vim.fs.joinpath(project.dir, name)
+  local output = vim.fs.joinpath(project.dir, "output")
+  local base = name and vim.fs.joinpath(output, name) or output
   vim.fn.mkdir(base, "p")
-  if not vim.uv.fs_stat(vim.fs.joinpath(base, ".gitignore")) then
-    vim.fn.writefile({ "*" }, vim.fs.joinpath(base, ".gitignore"))
+  if not vim.uv.fs_stat(vim.fs.joinpath(output, ".gitignore")) then
+    vim.fn.writefile({ "*" }, vim.fs.joinpath(output, ".gitignore"))
   end
   return base
 end
 
--- A new folder in word/ or submissions/: <stem>, or <stem>-2, -3... if there is one already.
+-- A new folder in output/word/ or output/submissions/: <stem>, or <stem>-2, -3... if there is one already.
 function M.new_folder(project, kind, stem)
   local base = M.folder(project, M.FOLDERS[kind])
   local name, n = stem, 1
@@ -49,7 +50,7 @@ end
 function M.list(project)
   local out = {}
   for kind, folder in pairs(M.FOLDERS) do
-    local base = vim.fs.joinpath(project.dir, folder)
+    local base = vim.fs.joinpath(project.dir, "output", folder)
     for name, type in vim.fs.dir(base) do
       local st = type == "directory" and vim.uv.fs_stat(vim.fs.joinpath(base, name, ".sent", "all.tex"))
       if st then

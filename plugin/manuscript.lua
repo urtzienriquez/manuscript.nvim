@@ -6,7 +6,7 @@ vim.g.loaded_manuscript = true
 
 local SUBCOMMANDS = {
   build = function(args) require("manuscript.build").run(args) end, -- [part|all] [variant] [name.pdf]: the PDF
-  export = function() require("manuscript.export").run() end, -- Word files in word/<date>/
+  export = function() require("manuscript.export").run() end, -- Word files in output/word/<date>/
   diff = function(args) require("manuscript.diff").run(args) end, -- [part] [variant] [old] [new] [oldkey=newkey ...]
   merge = function(args) require("manuscript.merge").run(args) end, -- a revised Word file back into the sources
   submit = function(args) require("manuscript.submit").run(args) end, -- [variant] [anonymous|named]: the files for a journal

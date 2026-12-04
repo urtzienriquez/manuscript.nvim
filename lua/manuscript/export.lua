@@ -1,5 +1,5 @@
 -- :Manuscript export: Word files of the manuscript, one per part (main, appendix1...), in a new
--- folder word/<date>/ beside the root. What toword did: knit, make the LaTeX readable by pandoc
+-- folder output/word/<date>/ beside the root. What toword did: knit, make the LaTeX readable by pandoc
 -- (prepare.lua), convert with pandoc (citeproc, the filters in filters/, a reference .docx), and
 -- align the author block. The intermediate files stay in Neovim's cache, never in your folder.
 --
@@ -23,7 +23,7 @@ function M.cache(project, what)
   return dir
 end
 
--- word/<date>/ (or <date>-2, -3... for another export that day), new.
+-- output/word/<date>/ (or <date>-2, -3... for another export that day), new.
 function M.new_folder(project)
   return require("manuscript.snapshot").new_folder(project, "word", os.date("%Y-%m-%d"))
 end

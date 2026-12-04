@@ -1,6 +1,6 @@
 -- manuscript.nvim: a LaTeX or Rnoweb manuscript's round trip with Word, and its tracked-changes
--- PDF. Export (knit, then Word files in word/<date>/), merge a revised Word file back into the
--- sources (see merge.lua), and diff two versions (latexdiff, into diffs/).
+-- PDF. Export (knit, then Word files in output/word/<date>/), merge a revised Word file back into the
+-- sources (see merge.lua), and diff two versions (latexdiff, into output/diffs/).
 local M = {}
 
 -- Defaults. setup() changes them; a project can too, with a `.manuscript.lua` in its folder that

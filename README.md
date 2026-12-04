@@ -25,7 +25,7 @@ From the first line to the publication, the same few commands for all four kinds
 - Variants — `:Manuscript build anon` (or `review`, `draft`, or a journal's, defined in a few lines)
   builds the same sources with LaTeX switches on: `\ifanonymous`, `\iflinenumbers`... into
   `main-anon.pdf`, beside the usual one.
-- `:Manuscript export` — a Word file per part (main text, appendices) in `word/<date>/`, named
+- `:Manuscript export` — a Word file per part (main text, appendices) in `output/word/<date>/`, named
   with the date (`main_2026-11-25.docx`). `.Rnw`, `.Rmd` and `.jnw` files are knitted part by part,
   with references between parts numbered. Citations, units, cross-references, appendices and
   figures are converted for Word. Nothing is left in your folder.
@@ -35,7 +35,7 @@ From the first line to the publication, the same few commands for all four kinds
   typed by collaborators are looked up in your `.bib`. Edits are written in your sources'
   language (LaTeX, or Markdown in an `.Rmd`). Every edit and comment is listed in the quickfix
   list.
-- `:Manuscript submit [variant]` — what a journal asks for, in `submissions/<variant>-<date>/`: the
+- `:Manuscript submit [variant]` — what a journal asks for, in `output/submissions/<variant>-<date>/`: the
   main text and each appendix as PDFs, the title page and cover letter, and a zip of the LaTeX that
   compiles the main text and nothing else (knitted, flattened, comments out, only the references
   it cites, its figures). The zip is compiled on its own before it is kept. An anonymous one has
